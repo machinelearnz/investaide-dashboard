@@ -7,8 +7,8 @@
     "target_mean": 12051.833,
     "target_high": 14300.0,
     "forward_eps": 505.14816,
-    "forward_pe": 21.51448,
-    "trailing_pe": 23.182594,
+    "forward_pe": 20.756287,
+    "trailing_pe": 22.36609,
     "is_consensus": true
   },
   "HEROMOTOCO.NS": {
@@ -18,9 +18,9 @@
     "target_median": 6000.0,
     "target_mean": 6097.921,
     "target_high": 7554.0,
-    "forward_eps": 322.0688,
-    "forward_pe": 17.857986,
-    "trailing_pe": 19.19406,
+    "forward_eps": 322.285,
+    "forward_pe": 17.689312,
+    "trailing_pe": 19.02553,
     "is_consensus": true
   },
   "LT.NS": {
@@ -39,12 +39,12 @@
     "ticker": "ITC.NS",
     "sname": "ITC LTD.",
     "target_low": 280.0,
-    "target_median": 310.0,
-    "target_mean": 318.24243,
+    "target_median": 312.0,
+    "target_mean": 319.9091,
     "target_high": 440.0,
     "forward_eps": 16.47688,
-    "forward_pe": 18.768724,
-    "trailing_pe": 20.520903,
+    "forward_pe": 18.49258,
+    "trailing_pe": 20.218979,
     "is_consensus": true
   },
   "GODFRYPHLP.NS": {
@@ -67,8 +67,8 @@
     "target_mean": 466.8611,
     "target_high": 600.0,
     "forward_eps": 13.12168,
-    "forward_pe": 32.770195,
-    "trailing_pe": 37.752415,
+    "forward_pe": 31.455576,
+    "trailing_pe": 36.237926,
     "is_consensus": true
   },
   "MARICO.NS": {
@@ -76,11 +76,11 @@
     "sname": "MARICO LTD.",
     "target_low": 737.0,
     "target_median": 961.5,
-    "target_mean": 965.1842,
-    "target_high": 1080.0,
+    "target_mean": 968.4737,
+    "target_high": 1100.0,
     "forward_eps": 19.74436,
-    "forward_pe": 47.365425,
-    "trailing_pe": 60.102825,
+    "forward_pe": 46.712074,
+    "trailing_pe": 59.273777,
     "is_consensus": true
   },
   "JUBLFOOD.NS": {
@@ -115,8 +115,8 @@
     "target_mean": 1189.6904,
     "target_high": 1627.0,
     "forward_eps": 79.92695,
-    "forward_pe": 14.13791,
-    "trailing_pe": 15.046605,
+    "forward_pe": 14.535774,
+    "trailing_pe": 14.7774105,
     "is_consensus": true
   },
   "TCS.NS": {
@@ -139,8 +139,8 @@
     "target_mean": 174.34212,
     "target_high": 215.0,
     "forward_eps": 13.83368,
-    "forward_pe": 13.665923,
-    "trailing_pe": 14.850747,
+    "forward_pe": 13.947121,
+    "trailing_pe": 15.156324,
     "is_consensus": true
   },
   "THERMAX.NS": {
@@ -163,8 +163,8 @@
     "target_mean": 5150.0,
     "target_high": 5200.0,
     "forward_eps": 146.90254,
-    "forward_pe": 27.179924,
-    "trailing_pe": 32.596947,
+    "forward_pe": 27.07373,
+    "trailing_pe": 32.46959,
     "is_consensus": true
   },
   "MGL.NS": {
@@ -175,8 +175,8 @@
     "target_mean": 1259.7333,
     "target_high": 1665.0,
     "forward_eps": 89.66624,
-    "forward_pe": 11.954332,
-    "trailing_pe": 16.051214,
+    "forward_pe": 11.988905,
+    "trailing_pe": 16.00417,
     "is_consensus": true
   },
   "UBL.NS": {
@@ -199,8 +199,8 @@
     "target_mean": 8530.625,
     "target_high": 9500.0,
     "forward_eps": 275.8398,
-    "forward_pe": 30.220438,
-    "trailing_pe": 38.33525,
+    "forward_pe": 29.654892,
+    "trailing_pe": 37.617844,
     "is_consensus": true
   },
   "SHREECEM.NS": {
@@ -249,6 +249,90 @@
     "forward_eps": 61.27653,
     "forward_pe": 13.809528,
     "trailing_pe": 18.496176,
+    "is_consensus": true
+  },
+  "ICICIGI.NS": {
+    "ticker": "ICICIGI.NS",
+    "sname": "ICICI LOMBARD GENERAL INSURANCE COMPANY LTD",
+    "target_low": 1400.0,
+    "target_median": 1900.0,
+    "target_mean": 1902.0834,
+    "target_high": 2175.0,
+    "forward_eps": 68.16371,
+    "forward_pe": 25.52678,
+    "trailing_pe": 34.17796,
+    "is_consensus": true
+  },
+  "HDFCLIFE.NS": {
+    "ticker": "HDFCLIFE.NS",
+    "sname": "HDFC LIFE INSURANCE COMPANY LTD",
+    "target_low": 610.0,
+    "target_median": 705.0,
+    "target_mean": 719.2727,
+    "target_high": 910.0,
+    "forward_eps": 11.70833,
+    "forward_pe": 50.25909,
+    "trailing_pe": 62.138332,
+    "is_consensus": true
+  },
+  "ICICILIFE.NS": {
+    "ticker": "ICICILIFE.NS",
+    "sname": "ICICI LIFE INSURANCE LTD",
+    "target_low": 500.0,
+    "target_median": 625.0,
+    "target_mean": 629.84375,
+    "target_high": 790.0,
+    "forward_eps": 14.09189,
+    "forward_pe": 33.21059,
+    "trailing_pe": 38.64575,
+    "is_consensus": true
+  },
+  "DMART.NS": {
+    "ticker": "DMART.NS",
+    "sname": "AVENUE SUPERMARTS LTD",
+    "target_low": 2800.0,
+    "target_median": 3912.0,
+    "target_mean": 3881.879,
+    "target_high": 5723.0,
+    "forward_eps": 66.68769,
+    "forward_pe": 53.102753,
+    "trailing_pe": 74.05479,
+    "is_consensus": true
+  },
+  "IGL.NS": {
+    "ticker": "IGL.NS",
+    "sname": "INDRAPRASTHA GAS LTD.",
+    "target_low": 102.0,
+    "target_median": 165.0,
+    "target_mean": 168.24138,
+    "target_high": 226.0,
+    "forward_eps": 14.18828,
+    "forward_pe": 10.335995,
+    "trailing_pe": 20.539215,
+    "is_consensus": true
+  },
+  "BRITANNIA.NS": {
+    "ticker": "BRITANNIA.NS",
+    "sname": "BRITANNIA INDUSTRIES LTD.",
+    "target_low": 4900.0,
+    "target_median": 5620.0,
+    "target_mean": 5701.9697,
+    "target_high": 6891.0,
+    "forward_eps": 127.78022,
+    "forward_pe": 39.638374,
+    "trailing_pe": 45.68413,
+    "is_consensus": true
+  },
+  "COLPAL.NS": {
+    "ticker": "COLPAL.NS",
+    "sname": "COLGATE-PALMOLIVE (INDIA) LTD.",
+    "target_low": 1575.0,
+    "target_median": 1840.0,
+    "target_mean": 1886.8846,
+    "target_high": 2285.0,
+    "forward_eps": 57.50122,
+    "forward_pe": 30.781956,
+    "trailing_pe": 35.35051,
     "is_consensus": true
   }
 }

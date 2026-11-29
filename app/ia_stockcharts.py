@@ -1359,7 +1359,7 @@ def ia_go_ttm_eps_chart(eps_df, ticker_symbol, sdate=None, edate=None):
             line=dict(color='#10B981', width=1.5)
         ),
         customdata=cdata,
-        hovertemplate="<b>%{customdata[0]}</b> (%{customdata[1]})<br>Rolling 4Q TTM EPS: <b>₹%{y:.2f}</b><br>YoY Growth: %{customdata[2]}<extra></extra>"
+        hovertemplate="%{fullData.name}: ₹%{y:.2f} (%{customdata[2]} YoY)<extra></extra>"
     ))
 
     # Trace 1: Rolling 4Q TTM EPS Trendline
@@ -1371,7 +1371,7 @@ def ia_go_ttm_eps_chart(eps_df, ticker_symbol, sdate=None, edate=None):
         line=dict(color='#34D399', width=2.5, shape='spline'),
         marker=dict(size=6, color='#F8FAFC', line=dict(color='#059669', width=1.5)),
         customdata=cdata,
-        hovertemplate="<b>%{customdata[0]}</b><br>Rolling 4Q TTM EPS: <b>₹%{y:.2f}</b><extra></extra>"
+        hovertemplate="%{fullData.name}: ₹%{y:.2f}<extra></extra>"
     ))
 
     # Trace 2: Quarterly Reported EPS Bars
@@ -1384,7 +1384,7 @@ def ia_go_ttm_eps_chart(eps_df, ticker_symbol, sdate=None, edate=None):
             line=dict(color='#38BDF8', width=1.5)
         ),
         customdata=cdata,
-        hovertemplate="<b>%{customdata[0]}</b> (%{customdata[1]})<br>Reported Qtr EPS: <b>₹%{y:.2f}</b><extra></extra>"
+        hovertemplate="%{fullData.name}: ₹%{y:.2f}<extra></extra>"
     ))
 
     # Trace 3: Quarterly Reported EPS Trendline
@@ -1396,7 +1396,7 @@ def ia_go_ttm_eps_chart(eps_df, ticker_symbol, sdate=None, edate=None):
         line=dict(color='#38BDF8', width=2, dash='dot', shape='spline'),
         marker=dict(size=5, color='#38BDF8'),
         customdata=cdata,
-        hovertemplate="<b>%{customdata[0]}</b><br>Reported Qtr EPS: <b>₹%{y:.2f}</b><extra></extra>"
+        hovertemplate="%{fullData.name}: ₹%{y:.2f}<extra></extra>"
     ))
 
     # Trace 4: Historical Median Benchmark Line
@@ -1407,7 +1407,7 @@ def ia_go_ttm_eps_chart(eps_df, ticker_symbol, sdate=None, edate=None):
             mode='lines',
             line=dict(color='#FACC15', width=1.5, dash='dash'),
             name=f"Historical Median (₹{med_ttm:.2f})",
-            hovertemplate=f"Historical Median TTM EPS: ₹{med_ttm:.2f}<extra></extra>"
+            hovertemplate="%{fullData.name}: ₹%{y:.2f}<extra></extra>"
         ))
 
     fig.update_layout(
@@ -1438,17 +1438,17 @@ def ia_go_ttm_eps_chart(eps_df, ticker_symbol, sdate=None, edate=None):
             orientation="h",
             yanchor="bottom",
             y=1.02,
-            xanchor="right",
-            x=1.0,
+            xanchor="left",
+            x=0.01,
             font=dict(color="#F8FAFC", size=9),
             bgcolor="rgba(13, 19, 31, 0.7)"
         ),
         hoverlabel=dict(
-            bgcolor="#131B2B",
-            font_size=11,
-            font_family="JetBrains Mono",
-            bordercolor="rgba(56, 169, 246, 0.4)"
+            bgcolor="rgba(15, 23, 42, 0.78)",
+            bordercolor="rgba(148, 163, 184, 0.3)",
+            font=dict(size=11, color="#e2e8f0", family="Plus Jakarta Sans, sans-serif")
         ),
+        hovermode="x unified",
         margin=dict(l=55, r=25, t=35, b=35),
         height=380
     )
@@ -1721,7 +1721,7 @@ def ia_go_norm_ttm_eps_chart(eps_df, ticker_symbol, sdate=None, edate=None, eps_
         ann = str(row.get('Announcement Date', ''))
         act = float(row.get('TTM EPS', 0.0))
         chg = ((act / base_ttm1) - 1.0) * 100.0
-        cdata1.append([qtr, ann, f"₹{act:.2f}", f"₹{base_ttm1:.2f}", f"{chg:+.1f}%"])
+        cdata1.append([act, chg, qtr, ann])
 
     fig.add_trace(go.Scatter(
         x=q_df1['Date'],
@@ -1731,13 +1731,7 @@ def ia_go_norm_ttm_eps_chart(eps_df, ticker_symbol, sdate=None, edate=None, eps_
         marker=dict(size=7, color="#FACC15", symbol="circle", line=dict(width=1.5, color="#FFFFFF")),
         name=f"[{sname1}] Normalized TTM EPS" if has_dual else f"{sname1} Normalized TTM EPS",
         customdata=np.array(cdata1),
-        hovertemplate=(
-            f"<b>[%{{customdata[0]}}] {sname1} EPS Base</b><br>"
-            "Date: %{x|%d %b %Y} (%{customdata[1]})<br>"
-            "Normalized TTM EPS: <b>%{y:.1f}</b> (Base 100)<br>"
-            "Actual TTM EPS: <b>%{customdata[2]}</b> (Start: %{customdata[3]})<br>"
-            "Cumulative Expansion: <b>%{customdata[4]}</b><extra></extra>"
-        )
+        hovertemplate="%{fullData.name}: %{y:.1f} (₹%{customdata[0]:.2f} | %{customdata[1]:+.1f}%)<extra></extra>"
     ))
 
     # Trace 2: Secondary Security EPS Base (if dual)
@@ -1748,7 +1742,7 @@ def ia_go_norm_ttm_eps_chart(eps_df, ticker_symbol, sdate=None, edate=None, eps_
             ann = str(row.get('Announcement Date', ''))
             act = float(row.get('TTM EPS', 0.0))
             chg = ((act / base_ttm2) - 1.0) * 100.0
-            cdata2.append([qtr, ann, f"₹{act:.2f}", f"₹{base_ttm2:.2f}", f"{chg:+.1f}%"])
+            cdata2.append([act, chg, qtr, ann])
 
         fig.add_trace(go.Scatter(
             x=q_df2['Date'],
@@ -1758,18 +1752,12 @@ def ia_go_norm_ttm_eps_chart(eps_df, ticker_symbol, sdate=None, edate=None, eps_
             marker=dict(size=7, color="#34D399", symbol="circle", line=dict(width=1.5, color="#FFFFFF")),
             name=f"[{sname2}] Normalized TTM EPS",
             customdata=np.array(cdata2),
-            hovertemplate=(
-                f"<b>[%{{customdata[0]}}] {sname2} EPS Base</b><br>"
-                "Date: %{x|%d %b %Y} (%{customdata[1]})<br>"
-                "Normalized TTM EPS: <b>%{y:.1f}</b> (Base 100)<br>"
-                "Actual TTM EPS: <b>%{customdata[2]}</b> (Start: %{customdata[3]})<br>"
-                "Cumulative Expansion: <b>%{customdata[4]}</b><extra></extra>"
-            )
+            hovertemplate="%{fullData.name}: %{y:.1f} (₹%{customdata[0]:.2f} | %{customdata[1]:+.1f}%)<extra></extra>"
         ))
 
     # Trace 3: Relative Value Stock 1 vs Benchmark
     if rel_val1 is not None and not rel_val1.empty:
-        rv1_cdata = np.array([f"{v - 100.0:+.1f}%" for v in rel_val1.values])
+        rv1_cdata = np.array([[v - 100.0] for v in rel_val1.values])
         fig.add_trace(go.Scatter(
             x=rel_val1.index,
             y=rel_val1.values,
@@ -1777,17 +1765,12 @@ def ia_go_norm_ttm_eps_chart(eps_df, ticker_symbol, sdate=None, edate=None, eps_
             line=dict(color="#38BDF8", width=2.0),
             name=f"RelVal: [{sname1}] vs Benchmark",
             customdata=rv1_cdata,
-            hovertemplate=(
-                f"<b>RelVal: {sname1} vs {bench_name}</b><br>"
-                "Date: %{x|%d %b %Y}<br>"
-                "Relative Value: <b>%{y:.1f}</b> (Base 100)<br>"
-                "Spread vs Market: <b>%{customdata}</b><extra></extra>"
-            )
+            hovertemplate="%{fullData.name}: %{y:.1f} (%{customdata[0]:+.1f}%)<extra></extra>"
         ))
 
     # Trace 4: Relative Value Stock 2 vs Benchmark (if dual)
     if has_dual and rel_val2 is not None and not rel_val2.empty:
-        rv2_cdata = np.array([f"{v - 100.0:+.1f}%" for v in rel_val2.values])
+        rv2_cdata = np.array([[v - 100.0] for v in rel_val2.values])
         fig.add_trace(go.Scatter(
             x=rel_val2.index,
             y=rel_val2.values,
@@ -1795,17 +1778,12 @@ def ia_go_norm_ttm_eps_chart(eps_df, ticker_symbol, sdate=None, edate=None, eps_
             line=dict(color="#A78BFA", width=2.0),
             name=f"RelVal: [{sname2}] vs Benchmark",
             customdata=rv2_cdata,
-            hovertemplate=(
-                f"<b>RelVal: {sname2} vs {bench_name}</b><br>"
-                "Date: %{x|%d %b %Y}<br>"
-                "Relative Value: <b>%{y:.1f}</b> (Base 100)<br>"
-                "Spread vs Market: <b>%{customdata}</b><extra></extra>"
-            )
+            hovertemplate="%{fullData.name}: %{y:.1f} (%{customdata[0]:+.1f}%)<extra></extra>"
         ))
 
     # Trace 5: Relative Value Stock 1 vs Stock 2 (if dual)
     if has_dual and rel_val_pair is not None and not rel_val_pair.empty:
-        rv_pair_cdata = np.array([[f"{v - 100.0:+.1f}%", f"{v/100.0:.2f}x"] for v in rel_val_pair.values])
+        rv_pair_cdata = np.array([[v / 100.0, v - 100.0] for v in rel_val_pair.values])
         fig.add_trace(go.Scatter(
             x=rel_val_pair.index,
             y=rel_val_pair.values,
@@ -1813,13 +1791,7 @@ def ia_go_norm_ttm_eps_chart(eps_df, ticker_symbol, sdate=None, edate=None, eps_
             line=dict(color="#FB7185", width=2.2, dash="solid"),
             name=f"RelVal: [{sname1}] vs [{sname2}]",
             customdata=rv_pair_cdata,
-            hovertemplate=(
-                f"<b>Pair RelVal: {sname1} vs {sname2}</b><br>"
-                "Date: %{x|%d %b %Y}<br>"
-                "Relative Value: <b>%{y:.1f}</b> (Base 100)<br>"
-                "Net Spread: <b>%{customdata[0]}</b><br>"
-                "Price Ratio: <b>%{customdata[1]}</b><extra></extra>"
-            )
+            hovertemplate="Pair RelVal: %{y:.1f} (%{customdata[0]:.2f}x | %{customdata[1]:+.1f}%)<extra></extra>"
         ))
 
     fig.update_layout(
@@ -1829,6 +1801,11 @@ def ia_go_norm_ttm_eps_chart(eps_df, ticker_symbol, sdate=None, edate=None, eps_
         plot_bgcolor="#090D15",
         font=dict(color="#F8FAFC", family="Plus Jakarta Sans, sans-serif"),
         margin=dict(l=55, r=25, t=35, b=45),
+        hoverlabel=dict(
+            bgcolor="rgba(15, 23, 42, 0.78)",
+            bordercolor="rgba(148, 163, 184, 0.3)",
+            font=dict(size=11, color="#e2e8f0", family="Plus Jakarta Sans, sans-serif")
+        ),
         legend=dict(
             orientation="h",
             yanchor="bottom",
@@ -1997,13 +1974,7 @@ def ia_go_growth_graph(eps_df, ticker_symbol, sdate=None, edate=None, eps_df2=No
         marker=dict(color=bar_colors1, line=dict(color='rgba(255, 255, 255, 0.1)', width=1)),
         name=f"{sname} Growth" if has_dual else "Quarterly YoY Growth",
         customdata=np.array(cdata1),
-        hovertemplate=(
-            f"<b>{sname} - %{{customdata[0]}}</b> (%{{customdata[2]}})<br>"
-            "YoY TTM EPS Growth: <b>%{y:+.2f}%</b><br>"
-            "Rolling 4Q TTM EPS: <b>₹%{customdata[1]}</b><br>"
-            "Prior Year TTM EPS (%{customdata[5]}): <b>₹%{customdata[3]}</b><br>"
-            "Absolute Change: <b>₹%{customdata[4]} / share</b><extra></extra>"
-        )
+        hovertemplate="%{fullData.name}: %{y:+.1f}% (TTM: ₹%{customdata[1]} | Chg: ₹%{customdata[4]})<extra></extra>"
     ))
 
     # Primary Trendline
@@ -2042,13 +2013,7 @@ def ia_go_growth_graph(eps_df, ticker_symbol, sdate=None, edate=None, eps_df2=No
             marker=dict(color=bar_colors2, line=dict(color='rgba(255, 255, 255, 0.1)', width=1)),
             name=f"{sname2} Growth",
             customdata=np.array(cdata2),
-            hovertemplate=(
-                f"<b>{sname2} - %{{customdata[0]}}</b> (%{{customdata[2]}})<br>"
-                "YoY TTM EPS Growth: <b>%{y:+.2f}%</b><br>"
-                "Rolling 4Q TTM EPS: <b>₹%{customdata[1]}</b><br>"
-                "Prior Year TTM EPS (%{customdata[5]}): <b>₹%{customdata[3]}</b><br>"
-                "Absolute Change: <b>₹%{customdata[4]} / share</b><extra></extra>"
-            )
+            hovertemplate="%{fullData.name}: %{y:+.1f}% (TTM: ₹%{customdata[1]} | Chg: ₹%{customdata[4]})<extra></extra>"
         ))
 
         # Secondary Trendline
@@ -2070,7 +2035,7 @@ def ia_go_growth_graph(eps_df, ticker_symbol, sdate=None, edate=None, eps_df2=No
         mode='lines',
         line=dict(color='#FACC15' if has_dual else '#94A3B8', width=1.5, dash='dot'),
         name=f"[{sname}] Median ({med_growth1:+.1f}%)" if has_dual else f"Period Median ({med_growth1:+.1f}%)",
-        hovertemplate=f"<b>[{sname}] Period Median YoY Growth</b>: {med_growth1:+.2f}%<extra></extra>"
+        hovertemplate="%{fullData.name}: %{y:+.1f}%<extra></extra>"
     ))
 
     if has_dual:
@@ -2080,7 +2045,7 @@ def ia_go_growth_graph(eps_df, ticker_symbol, sdate=None, edate=None, eps_df2=No
             mode='lines',
             line=dict(color='#10B981', width=1.5, dash='dot'),
             name=f"[{sname2}] Median ({med_growth2:+.1f}%)",
-            hovertemplate=f"<b>[{sname2}] Period Median YoY Growth</b>: {med_growth2:+.2f}%<extra></extra>"
+            hovertemplate="%{fullData.name}: %{y:+.1f}%<extra></extra>"
         ))
 
     fig.update_layout(
@@ -2093,12 +2058,17 @@ def ia_go_growth_graph(eps_df, ticker_symbol, sdate=None, edate=None, eps_df2=No
             orientation="h",
             yanchor="bottom",
             y=1.02,
-            xanchor="right",
-            x=1,
+            xanchor="left",
+            x=0.01,
             font=dict(color="#94A3B8", size=9.5, family="JetBrains Mono, monospace"),
             bgcolor="rgba(13, 19, 31, 0.8)",
             bordercolor="rgba(255, 255, 255, 0.08)",
             borderwidth=1
+        ),
+        hoverlabel=dict(
+            bgcolor="rgba(15, 23, 42, 0.78)",
+            bordercolor="rgba(148, 163, 184, 0.3)",
+            font=dict(size=11, color="#e2e8f0", family="Plus Jakarta Sans, sans-serif")
         ),
         margin=dict(l=45, r=40, t=40, b=35),
         height=450 if has_dual else 420,
@@ -3194,119 +3164,119 @@ def ia_get_security_expectations_widget(ticker_symbol, sname=None):
     }
 
     html = f'''
-    <div class="card" style="background: #0D131F; border: 1px solid rgba(30, 41, 59, 0.8); border-radius: 12px; margin-top: 0px; margin-bottom: 24px; box-shadow: 0 4px 20px rgba(0, 0, 0, 0.35); overflow: hidden;">
-      <div class="card-header" style="background: #111928; border-bottom: 1px solid rgba(30, 41, 59, 0.8); padding: 12px 18px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;">
+    <div class="card ia-expectations-compact-card" style="background: #0D131F; border: 1px solid rgba(30, 41, 59, 0.8); border-radius: 10px; margin-top: 0px; margin-bottom: 14px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3); overflow: hidden;">
+      <div class="card-header" style="background: #111928; border-bottom: 1px solid rgba(30, 41, 59, 0.8); padding: 8px 14px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;">
         <div style="display: flex; align-items: center; gap: 8px;">
-          <i class="fas fa-crosshairs" style="color: #38BDF8; font-size: 1rem;"></i>
-          <h4 style="font-size: 0.875rem; font-weight: 700; color: #F8FAFC; margin: 0;">
+          <i class="fas fa-crosshairs" style="color: #38BDF8; font-size: 0.9rem;"></i>
+          <h4 style="font-size: 0.825rem; font-weight: 700; color: #F8FAFC; margin: 0;">
             Security Profile & Market Expectations ({sname})
           </h4>
-          <span style="background: rgba(56, 189, 248, 0.15); color: #38BDF8; border: 1px solid rgba(56, 189, 248, 0.3); padding: 2px 7px; border-radius: 6px; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase;">
+          <span style="background: rgba(56, 189, 248, 0.15); color: #38BDF8; border: 1px solid rgba(56, 189, 248, 0.3); padding: 1px 6px; border-radius: 4px; font-size: 0.65rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase;">
             {badge_label}
           </span>
         </div>
-        <div style="font-size: 0.75rem; color: #94A3B8; font-family: 'JetBrains Mono', monospace;">
+        <div style="font-size: 0.72rem; color: #94A3B8; font-family: 'JetBrains Mono', monospace;">
           {cur_price_sub}
         </div>
       </div>
 
-      <div class="card-body" style="padding: 16px 18px;">
-        <!-- Top 4 Primary Metric Cards -->
-        <div class="row" style="margin: 0 -8px;">
+      <div class="card-body" style="padding: 10px 14px;">
+        <!-- Top 4 Primary Metric Cards (Compact) -->
+        <div class="row" style="margin: 0 -6px;">
           <!-- 1. Market Cap -->
-          <div class="col-lg-3 col-sm-6" style="padding: 6px 8px;">
-            <div style="background: #090D15; border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 8px; padding: 12px 14px; height: 100%;">
-              <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
-                <span style="font-size: 0.7rem; color: #94A3B8; text-transform: uppercase; font-weight: 700; letter-spacing: 0.04em;">Market Cap</span>
-                <i class="fas fa-coins" style="color: #38BDF8; opacity: 0.85; font-size: 0.85rem;"></i>
+          <div class="col-lg-3 col-sm-6" style="padding: 3px 6px;">
+            <div style="background: #090D15; border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 6px; padding: 8px 10px; height: 100%;">
+              <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 3px;">
+                <span style="font-size: 0.68rem; color: #94A3B8; text-transform: uppercase; font-weight: 700; letter-spacing: 0.04em;">Market Cap</span>
+                <i class="fas fa-coins" style="color: #38BDF8; opacity: 0.85; font-size: 0.78rem;"></i>
               </div>
-              <div style="font-size: 1.15rem; font-weight: 800; color: #F8FAFC; font-family: 'JetBrains Mono', monospace;">
+              <div style="font-size: 1.05rem; font-weight: 800; color: #F8FAFC; font-family: 'JetBrains Mono', monospace;">
                 {mcap_str}
               </div>
-              <div style="font-size: 0.68rem; color: #64748B; margin-top: 3px;">
-                Total Market Capitalization
+              <div style="font-size: 0.65rem; color: #64748B; margin-top: 2px;">
+                Total Capitalization
               </div>
             </div>
           </div>
 
           <!-- 2. One Year Forward EPS Estimate -->
-          <div class="col-lg-3 col-sm-6" style="padding: 6px 8px;">
-            <div style="background: #090D15; border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 8px; padding: 12px 14px; height: 100%;">
-              <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
-                <span style="font-size: 0.7rem; color: #94A3B8; text-transform: uppercase; font-weight: 700; letter-spacing: 0.04em;">1-Yr Forward EPS</span>
-                <i class="fas fa-chart-line" style="color: #34D399; opacity: 0.85; font-size: 0.85rem;"></i>
+          <div class="col-lg-3 col-sm-6" style="padding: 3px 6px;">
+            <div style="background: #090D15; border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 6px; padding: 8px 10px; height: 100%;">
+              <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 3px;">
+                <span style="font-size: 0.68rem; color: #94A3B8; text-transform: uppercase; font-weight: 700; letter-spacing: 0.04em;">1-Yr Forward EPS</span>
+                <i class="fas fa-chart-line" style="color: #34D399; opacity: 0.85; font-size: 0.78rem;"></i>
               </div>
-              <div style="font-size: 1.15rem; font-weight: 800; color: #34D399; font-family: 'JetBrains Mono', monospace;">
+              <div style="font-size: 1.05rem; font-weight: 800; color: #34D399; font-family: 'JetBrains Mono', monospace;">
                 {fwd_eps_str}
               </div>
-              <div style="font-size: 0.68rem; color: #64748B; margin-top: 3px;">
+              <div style="font-size: 0.65rem; color: #64748B; margin-top: 2px;">
                 {fwd_eps_sub}
               </div>
             </div>
           </div>
 
           <!-- 3. Forward P/E -->
-          <div class="col-lg-3 col-sm-6" style="padding: 6px 8px;">
-            <div style="background: #090D15; border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 8px; padding: 12px 14px; height: 100%;">
-              <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
-                <span style="font-size: 0.7rem; color: #94A3B8; text-transform: uppercase; font-weight: 700; letter-spacing: 0.04em;">Forward P/E</span>
-                <i class="fas fa-percentage" style="color: #C084FC; opacity: 0.85; font-size: 0.85rem;"></i>
+          <div class="col-lg-3 col-sm-6" style="padding: 3px 6px;">
+            <div style="background: #090D15; border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 6px; padding: 8px 10px; height: 100%;">
+              <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 3px;">
+                <span style="font-size: 0.68rem; color: #94A3B8; text-transform: uppercase; font-weight: 700; letter-spacing: 0.04em;">Forward P/E</span>
+                <i class="fas fa-percentage" style="color: #C084FC; opacity: 0.85; font-size: 0.78rem;"></i>
               </div>
-              <div style="font-size: 1.15rem; font-weight: 800; color: #C084FC; font-family: 'JetBrains Mono', monospace;">
+              <div style="font-size: 1.05rem; font-weight: 800; color: #C084FC; font-family: 'JetBrains Mono', monospace;">
                 {fwd_pe_str}
               </div>
-              <div style="font-size: 0.68rem; color: #64748B; margin-top: 3px;">
+              <div style="font-size: 0.65rem; color: #64748B; margin-top: 2px;">
                 {fwd_pe_sub}
               </div>
             </div>
           </div>
 
           <!-- 4. TTM P/E -->
-          <div class="col-lg-3 col-sm-6" style="padding: 6px 8px;">
-            <div style="background: #090D15; border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 8px; padding: 12px 14px; height: 100%;">
-              <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
-                <span style="font-size: 0.7rem; color: #94A3B8; text-transform: uppercase; font-weight: 700; letter-spacing: 0.04em;">TTM P/E</span>
-                <i class="fas fa-history" style="color: #FACC15; opacity: 0.85; font-size: 0.85rem;"></i>
+          <div class="col-lg-3 col-sm-6" style="padding: 3px 6px;">
+            <div style="background: #090D15; border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 6px; padding: 8px 10px; height: 100%;">
+              <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 3px;">
+                <span style="font-size: 0.68rem; color: #94A3B8; text-transform: uppercase; font-weight: 700; letter-spacing: 0.04em;">TTM P/E</span>
+                <i class="fas fa-history" style="color: #FACC15; opacity: 0.85; font-size: 0.78rem;"></i>
               </div>
-              <div style="font-size: 1.15rem; font-weight: 800; color: #FACC15; font-family: 'JetBrains Mono', monospace;">
+              <div style="font-size: 1.05rem; font-weight: 800; color: #FACC15; font-family: 'JetBrains Mono', monospace;">
                 {ttm_pe_str}
               </div>
-              <div style="font-size: 0.68rem; color: #64748B; margin-top: 3px;">
+              <div style="font-size: 0.65rem; color: #64748B; margin-top: 2px;">
                 Price / Trailing 12M EPS
               </div>
             </div>
           </div>
         </div>
 
-        <!-- 4. Analyst Target Prices Corridor Breakdown -->
-        <div style="margin-top: 14px; padding-top: 14px; border-top: 1px solid rgba(255, 255, 255, 0.06);">
-          <div style="font-size: 0.7rem; color: #94A3B8; text-transform: uppercase; font-weight: 700; letter-spacing: 0.04em; margin-bottom: 8px;">
+        <!-- 4. Analyst Target Prices Corridor Breakdown (Compact) -->
+        <div style="margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, 0.06);">
+          <div style="font-size: 0.68rem; color: #94A3B8; text-transform: uppercase; font-weight: 700; letter-spacing: 0.04em; margin-bottom: 6px;">
             <i class="fas fa-arrows-alt-h mr-1" style="color: #38BDF8;"></i> {target_header}
           </div>
-          <div style="display: flex; flex-wrap: wrap; gap: 10px;">
+          <div style="display: flex; flex-wrap: wrap; gap: 8px;">
             <!-- Low -->
-            <div style="flex: 1; min-width: 140px; background: #090D15; padding: 10px 14px; border-radius: 8px; border-left: 3px solid #F87171;">
-              <div style="font-size: 0.68rem; color: #94A3B8; font-weight: 600; text-transform: uppercase;">Target Low</div>
-              <div style="font-size: 0.95rem; font-weight: 700; color: #F87171; font-family: 'JetBrains Mono', monospace; margin: 2px 0;">{t_low_str}</div>
-              <div style="font-size: 0.68rem; color: #64748B;">Bearish Floor</div>
+            <div style="flex: 1; min-width: 120px; background: #090D15; padding: 6px 10px; border-radius: 6px; border-left: 3px solid #F87171;">
+              <div style="font-size: 0.65rem; color: #94A3B8; font-weight: 600; text-transform: uppercase;">Target Low</div>
+              <div style="font-size: 0.88rem; font-weight: 700; color: #F87171; font-family: 'JetBrains Mono', monospace; margin: 1px 0;">{t_low_str}</div>
+              <div style="font-size: 0.65rem; color: #64748B;">Bearish Floor</div>
             </div>
             <!-- Median -->
-            <div style="flex: 1; min-width: 140px; background: #090D15; padding: 10px 14px; border-radius: 8px; border-left: 3px solid #38BDF8;">
-              <div style="font-size: 0.68rem; color: #94A3B8; font-weight: 600; text-transform: uppercase;">Target Median</div>
-              <div style="font-size: 0.95rem; font-weight: 700; color: #38BDF8; font-family: 'JetBrains Mono', monospace; margin: 2px 0;">{t_median_str}</div>
-              <div style="font-size: 0.68rem; color: #64748B;">{target_median_sub}</div>
+            <div style="flex: 1; min-width: 120px; background: #090D15; padding: 6px 10px; border-radius: 6px; border-left: 3px solid #38BDF8;">
+              <div style="font-size: 0.65rem; color: #94A3B8; font-weight: 600; text-transform: uppercase;">Target Median</div>
+              <div style="font-size: 0.88rem; font-weight: 700; color: #38BDF8; font-family: 'JetBrains Mono', monospace; margin: 1px 0;">{t_median_str}</div>
+              <div style="font-size: 0.65rem; color: #64748B;">{target_median_sub}</div>
             </div>
             <!-- Mean -->
-            <div style="flex: 1; min-width: 140px; background: #090D15; padding: 10px 14px; border-radius: 8px; border-left: 3px solid #FACC15;">
-              <div style="font-size: 0.68rem; color: #94A3B8; font-weight: 600; text-transform: uppercase;">Target Mean</div>
-              <div style="font-size: 0.95rem; font-weight: 700; color: #FACC15; font-family: 'JetBrains Mono', monospace; margin: 2px 0;">{t_mean_str}</div>
-              <div style="font-size: 0.68rem; color: #64748B;">{target_mean_sub}</div>
+            <div style="flex: 1; min-width: 120px; background: #090D15; padding: 6px 10px; border-radius: 6px; border-left: 3px solid #FACC15;">
+              <div style="font-size: 0.65rem; color: #94A3B8; font-weight: 600; text-transform: uppercase;">Target Mean</div>
+              <div style="font-size: 0.88rem; font-weight: 700; color: #FACC15; font-family: 'JetBrains Mono', monospace; margin: 1px 0;">{t_mean_str}</div>
+              <div style="font-size: 0.65rem; color: #64748B;">{target_mean_sub}</div>
             </div>
             <!-- High -->
-            <div style="flex: 1; min-width: 140px; background: #090D15; padding: 10px 14px; border-radius: 8px; border-left: 3px solid #34D399;">
-              <div style="font-size: 0.68rem; color: #94A3B8; font-weight: 600; text-transform: uppercase;">Target High</div>
-              <div style="font-size: 0.95rem; font-weight: 700; color: #34D399; font-family: 'JetBrains Mono', monospace; margin: 2px 0;">{t_high_str}</div>
-              <div style="font-size: 0.68rem; color: #64748B;">{target_high_sub}</div>
+            <div style="flex: 1; min-width: 120px; background: #090D15; padding: 6px 10px; border-radius: 6px; border-left: 3px solid #34D399;">
+              <div style="font-size: 0.65rem; color: #94A3B8; font-weight: 600; text-transform: uppercase;">Target High</div>
+              <div style="font-size: 0.88rem; font-weight: 700; color: #34D399; font-family: 'JetBrains Mono', monospace; margin: 1px 0;">{t_high_str}</div>
+              <div style="font-size: 0.65rem; color: #64748B;">{target_high_sub}</div>
             </div>
           </div>
         </div>
@@ -3714,7 +3684,9 @@ def ia_go_graph(prices_df, mode, m2, y_scale, title, pe_data=None):
             fillcolor='rgba(244, 63, 94, 0.12)',
             mode='lines',
             name='Bear Phase / Downturn',
-            showlegend=(m2 == 1 or m2 == 0)
+            showlegend=(m2 == 1 or m2 == 0),
+            hoverinfo='skip',
+            hovertemplate=None
         ))
 
     COLOR_BENCHMARK = "#38BDF8"  # Electric Sky Blue for Market Index
@@ -3779,7 +3751,7 @@ def ia_go_graph(prices_df, mode, m2, y_scale, title, pe_data=None):
                 name=display_name,
                 legendgroup=group_name,
                 showlegend=(ctr < num_assets),
-                hovertemplate=f"<b>{display_name}</b> (Period {cycle_idx})<br>Date: %{{x|%d %b %Y}}<br>Indexed: %{{y:.2f}}<extra></extra>"
+                hovertemplate="%{fullData.name}: %{y:.1f}<extra></extra>"
             ))
 
         # Relative Value: Stock / Market Index ratio & Primary vs Secondary (disabled by default, enabled on click)
@@ -3836,7 +3808,7 @@ def ia_go_graph(prices_df, mode, m2, y_scale, title, pe_data=None):
                 legendgroup=grp_name,
                 showlegend=show_leg,
                 visible="legendonly",
-                hovertemplate=f"<b>{rel_label}</b> (Period {cycle_idx})<br>Date: %{{x|%d %b %Y}}<br>Ratio: %{{y:.2f}}<extra></extra>"
+                hovertemplate="%{fullData.name}: %{y:.2f}x<extra></extra>"
             ))
 
     elif m2 == "r":
@@ -3862,7 +3834,7 @@ def ia_go_graph(prices_df, mode, m2, y_scale, title, pe_data=None):
                     line=dict(width=marker_widths, color='#FFFFFF')
                 ),
                 name=display_name,
-                hovertemplate=f"<b>{display_name}</b><br>Date: %{{x|%d %b %Y}}<br>Price: %{{y:.2f}}<extra></extra>"
+                hovertemplate="%{fullData.name}: ₹%{y:,.2f}<extra></extra>"
             ))
 
     elif m2 == "b":
@@ -3888,7 +3860,7 @@ def ia_go_graph(prices_df, mode, m2, y_scale, title, pe_data=None):
                     line=dict(width=marker_widths, color='#FFFFFF')
                 ),
                 name=display_name,
-                hovertemplate=f"<b>{display_name}</b><br>Date: %{{x|%d %b %Y}}<br>Price: %{{y:.2f}}<extra></extra>"
+                hovertemplate="%{fullData.name}: ₹%{y:,.2f}<extra></extra>"
             ))
 
     elif m2 == 0:
@@ -3923,7 +3895,7 @@ def ia_go_graph(prices_df, mode, m2, y_scale, title, pe_data=None):
                     line=dict(width=marker_widths, color='#FFFFFF')
                 ),
                 name=display_name,
-                hovertemplate=f"<b>{display_name}</b><br>Date: %{{x|%d %b %Y}}<br>Indexed: %{{y:.2f}}<extra></extra>"
+                hovertemplate="%{fullData.name}: %{y:.1f}<extra></extra>"
             ))
 
         if len(price_cols) >= 2:
@@ -3948,7 +3920,7 @@ def ia_go_graph(prices_df, mode, m2, y_scale, title, pe_data=None):
                     ),
                     name=rel_title1,
                     visible="legendonly",
-                    hovertemplate=f"<b>{rel_title1}</b><br>Date: %{{x|%d %b %Y}}<br>Ratio: %{{y:.2f}}<extra></extra>"
+                    hovertemplate="%{fullData.name}: %{y:.2f}x<extra></extra>"
                 ))
 
         if len(price_cols) >= 3:
@@ -3973,7 +3945,7 @@ def ia_go_graph(prices_df, mode, m2, y_scale, title, pe_data=None):
                     ),
                     name=rel_title2,
                     visible="legendonly",
-                    hovertemplate=f"<b>{rel_title2}</b><br>Date: %{{x|%d %b %Y}}<br>Ratio: %{{y:.2f}}<extra></extra>"
+                    hovertemplate="%{fullData.name}: %{y:.2f}x<extra></extra>"
                 ))
 
             # Relative Value: Primary Security vs Secondary Security
@@ -3997,7 +3969,7 @@ def ia_go_graph(prices_df, mode, m2, y_scale, title, pe_data=None):
                     ),
                     name=rel_title_pair,
                     visible="legendonly",
-                    hovertemplate=f"<b>{rel_title_pair}</b><br>Date: %{{x|%d %b %Y}}<br>Ratio: %{{y:.2f}}<extra></extra>"
+                    hovertemplate="%{fullData.name}: %{y:.2f}x<extra></extra>"
                 ))
 
     else:
@@ -4024,7 +3996,7 @@ def ia_go_graph(prices_df, mode, m2, y_scale, title, pe_data=None):
                     line=dict(width=marker_widths, color='#FFFFFF')
                 ),
                 name=display_name,
-                hovertemplate=f"<b>{display_name}</b><br>Date: %{{x|%d %b %Y}}<br>Value: %{{y:.2f}}<extra></extra>"
+                hovertemplate="%{fullData.name}: ₹%{y:,.2f}<extra></extra>"
             ))
 
     # Row 2 Valuation Corridor & Multiple Traces
@@ -4093,7 +4065,7 @@ def ia_go_graph(prices_df, mode, m2, y_scale, title, pe_data=None):
                         mode="lines",
                         name=f"[{sn1}] Median P/E ({med_pe1:.1f}x)" if p_dict2 else f"Median P/E ({med_pe1:.1f}x)",
                         showlegend=bool(p_dict2),
-                        hovertemplate=f"<b>[{sn1}] Historical Median P/E</b>: {med_pe1:.1f}x<extra></extra>"
+                        hovertemplate="%{fullData.name}: %{y:.1f}x<extra></extra>"
                     ), row=2, col=1, secondary_y=False if has_peg else None)
 
                 # Primary TTM P/E Line
@@ -4114,7 +4086,7 @@ def ia_go_graph(prices_df, mode, m2, y_scale, title, pe_data=None):
                         line=dict(width=pe1_marker_widths, color='#FFFFFF')
                     ),
                     name=f"[{sn1}] TTM P/E" if p_dict2 else "TTM P/E Ratio",
-                    hovertemplate=f"<b>[{sn1}] TTM P/E</b>: %{{customdata}}<br>Date: %{{x|%d %b %Y}}<extra></extra>"
+                    hovertemplate="%{fullData.name}: %{customdata}<extra></extra>"
                 ), row=2, col=1, secondary_y=False if has_peg else None)
 
         # Secondary Security P/E Line
@@ -4130,7 +4102,7 @@ def ia_go_graph(prices_df, mode, m2, y_scale, title, pe_data=None):
                         mode="lines",
                         name=f"[{sn2}] Median P/E ({med_pe2:.1f}x)",
                         showlegend=True,
-                        hovertemplate=f"<b>[{sn2}] Historical Median P/E</b>: {med_pe2:.1f}x<extra></extra>"
+                        hovertemplate="%{fullData.name}: %{y:.1f}x<extra></extra>"
                     ), row=2, col=1, secondary_y=False if has_peg else None)
 
                 n_pe2 = len(pe_series2)
@@ -4150,7 +4122,7 @@ def ia_go_graph(prices_df, mode, m2, y_scale, title, pe_data=None):
                         line=dict(width=pe2_marker_widths, color='#FFFFFF')
                     ),
                     name=f"[{sn2}] TTM P/E",
-                    hovertemplate=f"<b>[{sn2}] TTM P/E</b>: %{{customdata}}<br>Date: %{{x|%d %b %Y}}<extra></extra>"
+                    hovertemplate="%{fullData.name}: %{customdata}<extra></extra>"
                 ), row=2, col=1, secondary_y=False if has_peg else None)
 
         # TTM PEG Ratio (Dual-Axis Sub-chart in Row 2)
@@ -4181,7 +4153,7 @@ def ia_go_graph(prices_df, mode, m2, y_scale, title, pe_data=None):
                             mode="lines",
                             name=f"Median TTM PEG ({med_peg1:.2f}x)",
                             showlegend=False,
-                            hovertemplate=f"<b>Median TTM PEG</b>: {med_peg1:.2f}x<extra></extra>"
+                            hovertemplate="%{fullData.name}: %{y:.2f}<extra></extra>"
                         ), row=2, col=1, secondary_y=True)
 
                     n_peg1 = len(peg_s1)
@@ -4194,7 +4166,7 @@ def ia_go_graph(prices_df, mode, m2, y_scale, title, pe_data=None):
                         mode="lines+markers",
                         marker=dict(size=p1_ms, color=COLOR_PEG, symbol='circle', line=dict(width=p1_mw, color='#FFFFFF')),
                         name=f"[{sn1}] TTM PEG" if p_dict2 else "TTM PEG Ratio",
-                        hovertemplate=f"<b>[{sn1}] TTM PEG</b>: %{{y:.2f}}x<br>Date: %{{x|%d %b %Y}}<extra></extra>"
+                        hovertemplate="%{fullData.name}: %{y:.2f}<extra></extra>"
                     ), row=2, col=1, secondary_y=True)
 
             if p_dict2 and p_dict2.get("daily_peg_plot") is not None:
@@ -4210,7 +4182,7 @@ def ia_go_graph(prices_df, mode, m2, y_scale, title, pe_data=None):
                         mode="lines+markers",
                         marker=dict(size=p2_ms, color=COLOR_PEG2, symbol='circle', line=dict(width=p2_mw, color='#FFFFFF')),
                         name=f"[{sn2}] TTM PEG",
-                        hovertemplate=f"<b>[{sn2}] TTM PEG</b>: %{{y:.2f}}x<br>Date: %{{x|%d %b %Y}}<extra></extra>"
+                        hovertemplate="%{fullData.name}: %{y:.2f}<extra></extra>"
                     ), row=2, col=1, secondary_y=True)
 
     try:
@@ -4236,9 +4208,14 @@ def ia_go_graph(prices_df, mode, m2, y_scale, title, pe_data=None):
                 orientation="h",
                 yanchor="bottom",
                 y=1.02,
-                xanchor="right",
-                x=1,
+                xanchor="left",
+                x=0.01,
                 font=dict(color="#94A3B8", size=10, family="JetBrains Mono, monospace")
+            ),
+            hoverlabel=dict(
+                bgcolor="rgba(15, 23, 42, 0.78)",
+                bordercolor="rgba(148, 163, 184, 0.3)",
+                font=dict(size=11, color="#e2e8f0", family="Plus Jakarta Sans, sans-serif")
             ),
             margin=dict(l=35, r=40, t=65, b=35),
             hovermode="x unified"
@@ -4326,6 +4303,12 @@ def ia_go_graph(prices_df, mode, m2, y_scale, title, pe_data=None):
             height=500,
             paper_bgcolor="#0D131F",
             plot_bgcolor="#090D15",
+            hovermode="x unified",
+            hoverlabel=dict(
+                bgcolor="rgba(15, 23, 42, 0.78)",
+                bordercolor="rgba(148, 163, 184, 0.3)",
+                font=dict(size=11, color="#e2e8f0", family="Plus Jakarta Sans, sans-serif")
+            ),
             font=dict(color="#F8FAFC", family="Plus Jakarta Sans, sans-serif"),
             title=dict(text=title, font=dict(color="#F8FAFC", size=13), x=0.01, y=0.98),
             showlegend=True,
@@ -4333,8 +4316,8 @@ def ia_go_graph(prices_df, mode, m2, y_scale, title, pe_data=None):
                 orientation="h",
                 yanchor="bottom",
                 y=1.02,
-                xanchor="right",
-                x=1,
+                xanchor="left",
+                x=0.01,
                 font=dict(color="#94A3B8", size=11, family="JetBrains Mono, monospace")
             ),
             margin=dict(l=30, r=40, t=65, b=35),

@@ -1,0 +1,264 @@
+{% load static %}
+<style>
+  .cq-filter-pill {
+    background: rgba(15, 23, 42, 0.7);
+    border: 1px solid rgba(56, 189, 248, 0.2);
+    color: #94A3B8;
+    font-size: 0.72rem;
+    font-weight: 600;
+    padding: 3px 10px;
+    border-radius: 6px;
+    transition: all 0.15s ease;
+    cursor: pointer;
+  }
+  .cq-filter-pill:hover {
+    border-color: #38BDF8;
+    color: #F8FAFC;
+  }
+  .cq-filter-pill.active {
+    background: rgba(14, 140, 228, 0.25) !important;
+    border-color: #38BDF8 !important;
+    color: #38BDF8 !important;
+    font-weight: 700;
+    box-shadow: 0 0 10px rgba(56, 189, 248, 0.25);
+  }
+  .btn-event-overlay.active {
+    background: rgba(56, 189, 248, 0.2) !important;
+    border-color: #38BDF8 !important;
+    color: #38BDF8 !important;
+    box-shadow: 0 0 8px rgba(56, 189, 248, 0.25);
+  }
+</style>
+<!-- ============================================================== -->
+<!-- CAPTAIN QUIRK: Inline Research Memo & Synthesis Container      -->
+<!-- (Rendered inside Sub-Tab 4: Quirk Events & Memo)                -->
+<!-- ============================================================== -->
+<div id="captain-quirk-container" class="mt-2 mb-5" style="display: none; font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;">
+
+  <!-- Summon Action Bar -->
+  <div id="cq-activation-card" class="card shadow-lg" style="background: linear-gradient(135deg, #090E17 0%, #0F172A 100%); border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 12px; overflow: hidden; box-shadow: 0 10px 30px rgba(0,0,0,0.5);">
+    <div class="card-body p-4 text-center">
+      <div class="d-flex align-items-center justify-content-center gap-2 mb-2">
+        <span style="font-size: 1.5rem;">⚡</span>
+        <h3 class="mb-0 font-weight-bold" style="color: #38BDF8; letter-spacing: -0.02em;">Captain Quirk</h3>
+        <span class="badge" style="background: rgba(56, 189, 248, 0.15); color: #38BDF8; border: 1px solid rgba(56, 189, 248, 0.4); font-size: 0.72rem; padding: 4px 8px; border-radius: 4px;">AI Co-Pilot</span>
+      </div>
+      <p style="color: #94A3B8; font-size: 0.9rem; max-width: 650px; margin: 0 auto 20px auto; line-height: 1.5;">
+        Extract deterministic valuation regime shifts, fundamental divergences, and corporate shocks, grounded with live financial web research.
+      </p>
+
+      <div class="d-flex align-items-center justify-content-center flex-wrap" style="gap: 15px;">
+        <button id="btn-summon-quirk" type="button" class="btn btn-primary d-inline-flex align-items-center btn-trigger-summon" style="background: linear-gradient(135deg, #0E8CE4, #0284C7); border: none; font-weight: 700; font-size: 0.9rem; padding: 10px 24px; border-radius: 8px; box-shadow: 0 4px 15px rgba(14, 140, 228, 0.4); cursor: pointer; transition: all 0.2s ease;">
+          <span class="mr-2">⚡</span> Summon Captain Quirk — Analyze Catalysts & Regime Shifts
+        </button>
+        <a href="javascript:void(0)" onclick="window.RC_BYOK.openModal()" style="color: #64748B; font-size: 0.8rem; text-decoration: underline; transition: color 0.2s;" onmouseover="this.style.color='#38BDF8'" onmouseout="this.style.color='#64748B'">
+          ⚙️ Configure API Key
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <!-- Loading State: Sleek & Compact Progress Bar (Replaces Bulky Card) -->
+  <div id="cq-loading-card" class="card mt-2 mb-3 shadow" style="display: none; background: #0A0F1D; border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 10px; padding: 12px 18px; position: relative; overflow: hidden;">
+    <div class="d-flex align-items-center justify-content-between flex-wrap" style="gap: 12px;">
+      <div class="d-flex align-items-center" style="gap: 12px;">
+        <div class="spinner-border text-info" role="status" style="width: 1.4rem; height: 1.4rem; border-width: 2.5px;">
+          <span class="sr-only">Analyzing...</span>
+        </div>
+        <div>
+          <div class="d-flex align-items-center" style="gap: 8px;">
+            <span class="badge" style="background: rgba(56, 189, 248, 0.18); color: #38BDF8; font-size: 0.72rem; padding: 2px 7px; border-radius: 4px; font-weight: 700;">CAPTAIN QUIRK</span>
+            <span id="cq-progress-text" style="color: #F8FAFC; font-weight: 600; font-size: 0.88rem;">
+              1. Detecting regime shifts & fundamental anomalies...
+            </span>
+          </div>
+          <div style="color: #64748B; font-size: 0.75rem; margin-top: 2px;">
+            Deterministic preprocessor, live search & LLM synthesis in progress.
+          </div>
+        </div>
+      </div>
+      <div id="cq-progress-badge" class="badge" style="background: rgba(14, 140, 228, 0.15); color: #38BDF8; border: 1px solid rgba(56, 189, 248, 0.3); font-size: 0.72rem; padding: 4px 8px; border-radius: 4px;">
+        Step 1 of 3
+      </div>
+    </div>
+    <!-- Glowing Animated Progress Line -->
+    <div style="position: absolute; bottom: 0; left: 0; right: 0; height: 3px; background: rgba(255,255,255,0.05);">
+      <div id="cq-progress-line" style="height: 100%; width: 33%; background: linear-gradient(90deg, #0E8CE4, #38BDF8); transition: width 0.4s ease; box-shadow: 0 0 8px #38BDF8;"></div>
+    </div>
+  </div>
+
+  <!-- Results Container -->
+  <div id="cq-results-area" style="display: none;">
+
+    <!-- Tavily / Web Search Warning Banner (if key missing or limit reached) -->
+    <div id="cq-search-warning" class="alert alert-warning mb-3" style="display: none; background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.35); border-left: 4px solid #F59E0B; color: #FDE68A; border-radius: 8px; font-size: 0.82rem; padding: 12px 16px;">
+      <div class="d-flex align-items-center justify-content-between">
+        <div class="d-flex align-items-center gap-2">
+          <span style="font-size: 1rem;">⚠️</span>
+          <span id="cq-search-warning-text"></span>
+        </div>
+        <button type="button" class="btn btn-sm" onclick="window.RC_BYOK.openModal()" style="background: rgba(245, 158, 11, 0.25); color: #FFF; border: 1px solid rgba(245, 158, 11, 0.5); font-size: 0.72rem; padding: 3px 8px; border-radius: 4px;">
+          Configure Key
+        </button>
+      </div>
+    </div>
+
+    <!-- Executive Investment Thesis Banner -->
+    <div class="card mt-4 mb-4" style="background: linear-gradient(135deg, #0B132B 0%, #101B38 100%); border-left: 5px solid #0E8CE4; border-top: 1px solid rgba(56, 189, 248, 0.2); border-right: 1px solid rgba(56, 189, 248, 0.2); border-bottom: 1px solid rgba(56, 189, 248, 0.2); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,0.5);">
+      <div class="card-body p-4">
+        <div class="d-flex align-items-center justify-content-between mb-3 flex-wrap" style="gap: 10px;">
+          <div class="d-flex align-items-center" style="gap: 8px;">
+            <span style="font-size: 1.25rem;">📋</span>
+            <h4 class="mb-0 font-weight-bold" style="color: #F8FAFC; letter-spacing: -0.01em;">Executive Investment Memo</h4>
+          </div>
+          <div class="d-flex align-items-center" style="gap: 10px;">
+            <label class="d-flex align-items-center mb-0 mr-1 quirk-overlay-wrap" style="font-size: 0.75rem; color: #38BDF8; cursor: pointer; font-weight: 600;" title="Overlay Captain Quirk catalysts & regime shifts onto price & valuation charts">
+              <input type="checkbox" class="chk-quirk-overlays mr-1" onchange="window.iaToggleQuirkOverlays(this.checked)" style="accent-color: #38BDF8; cursor: pointer;">
+              <span>⚡ Chart Overlays</span>
+            </label>
+            <button id="btn-print-memo" type="button" class="btn btn-sm btn-outline-info" style="border-radius: 6px; font-size: 0.78rem; font-weight: 600; padding: 5px 12px;">
+              🖨️ Print / Save Memo
+            </button>
+            <span id="cq-meta-runtime" class="badge" style="background: rgba(30, 41, 59, 0.8); color: #94A3B8; font-family: 'JetBrains Mono', monospace; font-size: 0.72rem; padding: 5px 9px;"></span>
+          </div>
+        </div>
+        <p id="cq-executive-summary" style="color: #E2E8F0; font-size: 0.95rem; line-height: 1.6; margin: 0; font-weight: 400;"></p>
+      </div>
+    </div>
+
+    <!-- Tabular Catalyst Ledger Header -->
+    <div class="d-flex align-items-center justify-content-between mb-3 mt-3">
+      <div class="d-flex align-items-center gap-2">
+        <h5 class="mb-0 font-weight-bold" style="color: #94A3B8; text-transform: uppercase; font-size: 0.8rem; letter-spacing: 0.05em;">
+          Identified Fundamental Quirks & Catalysts Ledger
+        </h5>
+        <span class="badge" style="background: rgba(14, 140, 228, 0.15); color: #38BDF8; font-size: 0.68rem; border: 1px solid rgba(56, 189, 248, 0.3);">
+          Tabular View
+        </span>
+      </div>
+      <span id="cq-cards-count" class="badge" style="background: rgba(56, 189, 248, 0.15); color: #38BDF8; font-size: 0.75rem;"></span>
+    </div>
+
+    <!-- Full-Width Dark-Mode Catalyst Table -->
+    <div id="cq-ledger-container" class="table-responsive ia-stmt-tbl-wrap mb-4" style="border: 1px solid rgba(56, 189, 248, 0.2); border-radius: 10px; background: #0D131F !important; box-shadow: 0 4px 20px rgba(0,0,0,0.4); overflow-x: auto;">
+      <table id="cq-ledger-table" class="table mb-0" style="margin: 0; width: 100%; border-collapse: separate; border-spacing: 0; font-family: 'Plus Jakarta Sans', sans-serif; background: #0D131F !important;">
+        <thead>
+          <tr>
+            <th style="background: #131B2B !important; color: #38BDF8 !important; font-weight: 700; font-size: 0.72rem; letter-spacing: 0.05em; text-transform: uppercase; padding: 11px 14px; border-bottom: 2px solid rgba(56, 189, 248, 0.4); white-space: nowrap; min-width: 115px; width: 115px;">ID / Period</th>
+            <th style="background: #131B2B !important; color: #38BDF8 !important; font-weight: 700; font-size: 0.72rem; letter-spacing: 0.05em; text-transform: uppercase; padding: 11px 14px; border-bottom: 2px solid rgba(56, 189, 248, 0.4); width: 18%;">Security & Category</th>
+            <th style="background: #131B2B !important; color: #38BDF8 !important; font-weight: 700; font-size: 0.72rem; letter-spacing: 0.05em; text-transform: uppercase; padding: 11px 14px; border-bottom: 2px solid rgba(56, 189, 248, 0.4); width: 26%;">Quantitative Signal</th>
+            <th style="background: #131B2B !important; color: #38BDF8 !important; font-weight: 700; font-size: 0.72rem; letter-spacing: 0.05em; text-transform: uppercase; padding: 11px 14px; border-bottom: 2px solid rgba(56, 189, 248, 0.4); width: 32%;">Grounded Rationale & Sources</th>
+            <th style="background: #131B2B !important; color: #38BDF8 !important; font-weight: 700; font-size: 0.72rem; letter-spacing: 0.05em; text-transform: uppercase; padding: 11px 14px; border-bottom: 2px solid rgba(56, 189, 248, 0.4); width: 12%; text-align: center; white-space: nowrap;">Confidence / Chart</th>
+          </tr>
+        </thead>
+        <tbody id="cq-ledger-body"></tbody>
+      </table>
+    </div>
+    <!-- Hidden backwards-compatibility hook for any legacy references -->
+    <div id="cq-cards-list" style="display: none;"></div>
+
+    <!-- ============================================================== -->
+    <!-- ASK CAPTAIN QUIRK: Stateless Follow-Up Chat Box                -->
+    <!-- ============================================================== -->
+    <div id="cq-chat-container" class="card mt-4" style="background: #0D131F; border: 1px solid rgba(56, 189, 248, 0.25); border-radius: 12px; overflow: hidden; box-shadow: 0 10px 30px rgba(0,0,0,0.6);">
+      <div class="card-header p-3" style="background: rgba(14, 140, 228, 0.08); border-bottom: 1px solid rgba(255, 255, 255, 0.06); display: flex; align-items: center; justify-content: space-between;">
+        <div class="d-flex align-items-center" style="gap: 8px;">
+          <span style="font-size: 1.15rem;">💬</span>
+          <h5 class="mb-0 font-weight-bold" style="color: #38BDF8; font-size: 0.92rem;">Ask Captain Quirk</h5>
+          <span style="font-size: 0.72rem; color: #64748B;">(Grounded strictly in Context JSON & Research Memo)</span>
+        </div>
+        <button id="btn-clear-chat" class="btn btn-sm btn-link text-muted p-0" style="font-size: 0.75rem; text-decoration: none;">Clear Chat</button>
+      </div>
+
+      <!-- Quick Starter Chips -->
+      <div class="p-3" style="background: rgba(0,0,0,0.15); border-bottom: 1px solid rgba(255, 255, 255, 0.04); display: flex; flex-wrap: wrap; gap: 8px;">
+        <span class="text-muted" style="font-size: 0.75rem; align-self: center;">Suggested:</span>
+        <button type="button" class="cq-chip" data-question="What is the biggest risk to this valuation regime shift?">
+          ⚠️ Biggest risk to thesis?
+        </button>
+        <button type="button" class="cq-chip" data-question="Compare current TTM P/E against historical median and explain the gap.">
+          📊 Compare P/E vs. median
+        </button>
+        <button type="button" class="cq-chip" data-question="Did earnings growth or multiple expansion drive the total return over the horizon?">
+          📈 Earnings vs. multiple driver?
+        </button>
+      </div>
+
+      <!-- Message History Pane -->
+      <div id="cq-chat-history" class="p-4" style="max-height: 400px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; background: #080C14;">
+        <div class="d-flex align-items-start gap-2">
+          <div style="background: #0E8CE4; color: #FFF; width: 26px; height: 26px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 0.75rem; font-weight: bold; flex-shrink: 0;">CQ</div>
+          <div style="background: #131D2E; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 8px; padding: 10px 14px; color: #E2E8F0; font-size: 0.85rem; line-height: 1.5; max-width: 85%;">
+            I have analyzed the quantitative context and web evidence for this company. Ask me any follow-up questions regarding valuation anomalies, margin inflection, or corporate catalysts.
+          </div>
+        </div>
+      </div>
+
+      <!-- Chat Input Area -->
+      <div class="card-footer p-3" style="background: rgba(13, 19, 31, 0.95); border-top: 1px solid rgba(255, 255, 255, 0.06);">
+        <form id="cq-chat-form" class="d-flex" style="gap: 10px;" onsubmit="return false;">
+          <input type="text" id="cq-chat-input" class="form-control" placeholder="Ask Captain Quirk about this stock or pair..." style="background: #06090F; border: 1px solid rgba(255, 255, 255, 0.15); color: #F8FAFC; font-size: 0.85rem; border-radius: 6px;" />
+          <button type="submit" id="cq-chat-submit" class="btn btn-primary px-4" style="background: #0E8CE4; border: none; font-weight: 600; font-size: 0.82rem; border-radius: 6px; white-space: nowrap;">
+            Send
+          </button>
+        </form>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<style>
+  #cq-floating-btn:hover {
+    transform: translateY(-50%) translateX(-4px) !important;
+    box-shadow: -6px 8px 28px rgba(56, 189, 248, 0.45) !important;
+    border-color: #38BDF8 !important;
+  }
+  .cq-chip {
+    background: rgba(56, 189, 248, 0.08);
+    border: 1px solid rgba(56, 189, 248, 0.25);
+    color: #38BDF8;
+    padding: 4px 10px;
+    border-radius: 16px;
+    font-size: 0.72rem;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  .cq-chip:hover {
+    background: rgba(56, 189, 248, 0.2);
+    border-color: #38BDF8;
+    transform: translateY(-1px);
+  }
+  .cq-badge-shock {
+    background: rgba(244, 63, 94, 0.15);
+    color: #F43F5E;
+    border: 1px solid rgba(244, 63, 94, 0.4);
+  }
+  .cq-badge-rerating {
+    background: rgba(56, 189, 248, 0.15);
+    color: #38BDF8;
+    border: 1px solid rgba(56, 189, 248, 0.4);
+  }
+  .cq-badge-operational {
+    background: rgba(16, 185, 129, 0.15);
+    color: #10B981;
+    border: 1px solid rgba(16, 185, 129, 0.4);
+  }
+  .cq-badge-capital {
+    background: rgba(245, 158, 11, 0.15);
+    color: #F59E0B;
+    border: 1px solid rgba(245, 158, 11, 0.4);
+  }
+
+  @media print {
+    #cq-floating-btn,
+    .quirk-floating-badge,
+    #cq-floating-drawer,
+    #cq-drawer-backdrop,
+    .btn-trigger-summon,
+    .pe-ceiling-toolbar,
+    .quirk-overlay-wrap {
+      display: none !important;
+    }
+  }
+</style>

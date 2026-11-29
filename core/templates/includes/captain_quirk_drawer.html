@@ -1,0 +1,115 @@
+{% load static %}
+<!-- ============================================================== -->
+<!-- CAPTAIN QUIRK: Persistent Slide-Over Chat Drawer & Trigger     -->
+<!-- (Rendered globally so it persists over any of the 4 sub-tabs)  -->
+<!-- ============================================================== -->
+
+<!-- 1. Floating Action Tab (Right Edge of Screen) -->
+<div id="cq-floating-btn" class="quirk-floating-badge" title="Open Captain Quirk AI Co-Pilot" onclick="if (window.openCaptainQuirkDrawer) window.openCaptainQuirkDrawer()" style="position: fixed; right: 0; top: 48%; transform: translateY(-50%); z-index: 1040; display: none; align-items: center; gap: 7px; background: linear-gradient(135deg, #090E17 0%, #0F172A 100%); border: 1.5px solid #38BDF8; border-right: none; border-radius: 12px 0 0 12px; padding: 11px 15px 11px 12px; box-shadow: -4px 6px 22px rgba(0, 0, 0, 0.7); cursor: pointer; transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);">
+  <span style="font-size: 1.2rem; line-height: 1;">⚡</span>
+  <div style="display: flex; flex-direction: column; align-items: flex-start; line-height: 1.15;">
+    <span style="color: #38BDF8; font-weight: 800; font-size: 0.82rem; letter-spacing: 0.04em;">QUIRK</span>
+    <span id="cq-floating-status-text" style="color: #94A3B8; font-size: 0.65rem; font-weight: 600;">Ask AI</span>
+  </div>
+  <span id="cq-floating-dot" style="width: 8px; height: 8px; border-radius: 50%; background: #F59E0B; box-shadow: 0 0 6px #F59E0B; margin-left: 2px;"></span>
+</div>
+
+<!-- 2. Floating Drawer Backdrop -->
+<div id="cq-drawer-backdrop" style="position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55); backdrop-filter: blur(2px); z-index: 1049; display: none; opacity: 0; transition: opacity 0.25s ease;"></div>
+
+<!-- 3. Floating Slide-Over Drawer Pane -->
+<div id="cq-floating-drawer" style="position: fixed; top: 0; right: 0; width: 450px; max-width: 92vw; height: 100vh; z-index: 1050; background: #0A0F1D; border-left: 1px solid rgba(56, 189, 248, 0.35); box-shadow: -15px 0 45px rgba(0, 0, 0, 0.85); display: flex; flex-direction: column; transform: translateX(100%); transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1); font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;">
+
+  <!-- Drawer Header -->
+  <div class="p-3 d-flex align-items-center justify-content-between" style="background: linear-gradient(135deg, #090E17 0%, #0F172A 100%); border-bottom: 1px solid rgba(56, 189, 248, 0.25);">
+    <div class="d-flex align-items-center gap-2">
+      <span style="font-size: 1.3rem;">⚡</span>
+      <div>
+        <div class="d-flex align-items-center gap-2">
+          <h5 class="mb-0 font-weight-bold" style="color: #38BDF8; font-size: 1rem; letter-spacing: -0.01em;">Captain Quirk</h5>
+          <span class="badge" style="background: rgba(56, 189, 248, 0.15); color: #38BDF8; border: 1px solid rgba(56, 189, 248, 0.4); font-size: 0.68rem; padding: 2px 6px; border-radius: 4px;">Co-Pilot</span>
+        </div>
+        <div id="cq-drawer-ticker" style="color: #94A3B8; font-size: 0.72rem; margin-top: 1px;">Context Ready</div>
+      </div>
+    </div>
+    <div class="d-flex align-items-center gap-2">
+      <button id="cq-drawer-scroll-btn" type="button" class="btn btn-sm" title="Jump to full report cards in Quirk tab" onclick="if(window.iaSwitchSubTab) window.iaSwitchSubTab('quirk'); const mc = document.getElementById('captain-quirk-container'); if(mc) mc.scrollIntoView({behavior: 'smooth'});" style="background: rgba(56, 189, 248, 0.1); color: #38BDF8; border: 1px solid rgba(56, 189, 248, 0.3); font-size: 0.72rem; padding: 4px 8px; border-radius: 6px;">
+        ⬇️ Full Memo
+      </button>
+      <button id="cq-drawer-close-btn" type="button" class="btn btn-sm btn-link text-muted p-1" style="font-size: 1.2rem; line-height: 1; text-decoration: none; color: #94A3B8 !important;">
+        ✕
+      </button>
+    </div>
+  </div>
+
+  <!-- Drawer Body -->
+  <div id="cq-drawer-body" class="p-3" style="flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 14px;">
+
+    <!-- Drawer Not Summoned State -->
+    <div id="cq-drawer-not-summoned" class="card p-3 text-center" style="background: rgba(14, 140, 228, 0.06); border: 1px dashed rgba(56, 189, 248, 0.35); border-radius: 10px;">
+      <span style="font-size: 1.8rem; margin-bottom: 6px;">⚡</span>
+      <h6 style="color: #F8FAFC; font-weight: 700; font-size: 0.95rem; margin-bottom: 6px;">Analyze Catalysts & Regime Shifts</h6>
+      <p style="color: #94A3B8; font-size: 0.8rem; line-height: 1.45; margin-bottom: 14px;">
+        Extract deterministic valuation regime shifts, fundamental divergences, and web research for this stock.
+      </p>
+      <button type="button" class="btn btn-primary btn-sm btn-trigger-summon" style="background: linear-gradient(135deg, #0E8CE4, #0284C7); border: none; font-weight: 700; font-size: 0.82rem; padding: 8px 16px; border-radius: 6px;">
+        ⚡ Summon Captain Quirk
+      </button>
+    </div>
+
+    <!-- Drawer Loading State -->
+    <div id="cq-drawer-loading" class="card p-3 text-center" style="display: none; background: #0D131F; border: 1px solid rgba(56, 189, 248, 0.3); border-radius: 10px;">
+      <div class="spinner-border text-info mb-2" role="status" style="width: 1.8rem; height: 1.8rem; margin: 0 auto; border-width: 2.5px;"></div>
+      <div id="cq-drawer-progress-text" style="color: #F8FAFC; font-weight: 600; font-size: 0.82rem; margin-bottom: 4px;">
+        1. Detecting regime shifts & fundamental anomalies...
+      </div>
+      <div style="color: #64748B; font-size: 0.72rem;">Running deterministic preprocessor & synthesis...</div>
+    </div>
+
+    <!-- Drawer Active State: Executive Summary Snapshot -->
+    <div id="cq-drawer-summary-card" class="card" style="display: none; background: #0E1626; border-left: 4px solid #0E8CE4; border-top: 1px solid rgba(56, 189, 248, 0.2); border-right: 1px solid rgba(56, 189, 248, 0.2); border-bottom: 1px solid rgba(56, 189, 248, 0.2); border-radius: 8px;">
+      <div class="card-body p-3">
+        <div class="d-flex align-items-center justify-content-between mb-2">
+          <span style="color: #38BDF8; font-weight: 700; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em;">Executive Thesis</span>
+          <span id="cq-drawer-quirk-count" class="badge" style="background: rgba(56, 189, 248, 0.15); color: #38BDF8; font-size: 0.7rem;"></span>
+        </div>
+        <p id="cq-drawer-summary-text" style="color: #E2E8F0; font-size: 0.82rem; line-height: 1.5; margin: 0; max-height: 120px; overflow-y: auto;"></p>
+      </div>
+    </div>
+
+    <!-- Drawer Chat Section -->
+    <div id="cq-drawer-chat-section" style="display: none; flex: 1; flex-direction: column;">
+      <!-- Suggested Chips -->
+      <div class="d-flex flex-wrap gap-1 mb-2">
+        <button type="button" class="cq-chip" data-question="What is the biggest risk to this valuation regime shift?">
+          ⚠️ Biggest risk?
+        </button>
+        <button type="button" class="cq-chip" data-question="Compare current TTM P/E against historical median and explain the gap.">
+          📊 P/E vs median
+        </button>
+        <button type="button" class="cq-chip" data-question="Did earnings growth or multiple expansion drive the total return over the horizon?">
+          📈 Growth vs multiple
+        </button>
+      </div>
+
+      <!-- Messages Pane -->
+      <div id="cq-drawer-chat-history" class="p-3 rounded mb-2" style="flex: 1; min-height: 250px; max-height: 380px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; background: #06090F; border: 1px solid rgba(255, 255, 255, 0.06);">
+        <div class="d-flex align-items-start gap-2">
+          <div style="background: #0E8CE4; color: #FFF; width: 22px; height: 22px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 0.7rem; font-weight: bold; flex-shrink: 0;">CQ</div>
+          <div style="background: #131D2E; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 8px; padding: 8px 12px; color: #E2E8F0; font-size: 0.8rem; line-height: 1.45; max-width: 88%;">
+            I have analyzed the quantitative context and web evidence for this company. Ask me any follow-up questions regarding valuation anomalies, margin inflection, or corporate catalysts.
+          </div>
+        </div>
+      </div>
+
+      <!-- Input Form -->
+      <form id="cq-drawer-chat-form" class="d-flex gap-2" onsubmit="return false;">
+        <input type="text" id="cq-drawer-chat-input" class="form-control" placeholder="Ask Captain Quirk about this stock..." style="background: #06090F; border: 1px solid rgba(255, 255, 255, 0.15); color: #F8FAFC; font-size: 0.8rem; border-radius: 6px; padding: 8px 12px;" />
+        <button type="submit" id="cq-drawer-chat-submit" class="btn btn-primary px-3" style="background: #0E8CE4; border: none; font-weight: 600; font-size: 0.8rem; border-radius: 6px; white-space: nowrap;">
+          Send
+        </button>
+      </form>
+    </div>
+
+  </div>
+</div>

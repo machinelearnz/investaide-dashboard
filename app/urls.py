@@ -5,8 +5,13 @@ Copyright (c) 2019 - present AppSeed.us
 
 from django.urls import path, re_path
 from app import views
+from app import ia_captain_quirk_api
 
 urlpatterns = [
+
+    # Captain Quirk Stateless REST API Endpoints
+    path('api/captain-quirk/analyze/', ia_captain_quirk_api.captain_quirk_analyze, name='captain_quirk_analyze'),
+    path('api/captain-quirk/chat/', ia_captain_quirk_api.captain_quirk_chat, name='captain_quirk_chat'),
 
     # The home page
     path('', views.index, name='home'),

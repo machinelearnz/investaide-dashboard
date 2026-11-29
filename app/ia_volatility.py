@@ -333,13 +333,7 @@ def build_volatility_shocks_plotly_chart(vol_analysis):
                 line=dict(width=2, color="#FFFFFF")
             ),
             customdata=customdata1,
-            hovertemplate=(
-                f"<b>⚡ {p1_name} Volatility Shock</b><br>"
-                "Date: %{customdata[0]}<br>"
-                "Rel Vol Ratio: %{y:.2f}x<br>"
-                "Rel. Volume: %{customdata[2]:.2f}x (20D Avg)<br>"
-                "Window Return (±5D): %{customdata[3]:+.2f}%<extra></extra>"
-            )
+            hovertemplate=f"⚡ {p1_name} Shock: %{{y:.2f}}x (Surge: %{{customdata[2]:.1f}}x | Ret: %{{customdata[3]:+.1f}}%)<extra></extra>"
         ), row=1, col=1)
 
     # Highlighted Shock Markers (Secondary) - Amber diamond with white border
@@ -367,13 +361,7 @@ def build_volatility_shocks_plotly_chart(vol_analysis):
                 line=dict(width=2, color="#FFFFFF")
             ),
             customdata=customdata2,
-            hovertemplate=(
-                f"<b>⚡ {p2_name} Volatility Shock</b><br>"
-                "Date: %{customdata[0]}<br>"
-                "Rel Vol Ratio: %{y:.2f}x<br>"
-                "Rel. Volume: %{customdata[2]:.2f}x (20D Avg)<br>"
-                "Window Return (±5D): %{customdata[3]:+.2f}%<extra></extra>"
-            )
+            hovertemplate=f"⚡ {p2_name} Shock: %{{y:.2f}}x (Surge: %{{customdata[2]:.1f}}x | Ret: %{{customdata[3]:+.1f}}%)<extra></extra>"
         ), row=1, col=1)
 
     # -------------------------------------------------------------
@@ -473,12 +461,17 @@ def build_volatility_shocks_plotly_chart(vol_analysis):
             orientation="h",
             yanchor="bottom",
             y=1.02,
-            xanchor="center",
-            x=0.5,
+            xanchor="left",
+            x=0.01,
             font=dict(size=10.5, family="Plus Jakarta Sans, sans-serif"),
             bgcolor="rgba(13, 19, 31, 0.7)",
             bordercolor="rgba(255, 255, 255, 0.08)",
             borderwidth=1
+        ),
+        hoverlabel=dict(
+            bgcolor="rgba(15, 23, 42, 0.78)",
+            bordercolor="rgba(148, 163, 184, 0.3)",
+            font=dict(size=11, color="#e2e8f0", family="Plus Jakarta Sans, sans-serif")
         ),
         hovermode="x unified",
         barmode="overlay",

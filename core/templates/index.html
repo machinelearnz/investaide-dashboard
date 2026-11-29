@@ -67,6 +67,15 @@
     font-size: 0.75rem;
     text-align: center;
   }
+  /* Model Input Parameters Baseline Alignment */
+  #parameters-form-card .form-group {
+    margin-bottom: 0 !important;
+  }
+  #parameters-form-card .btn-primary {
+    height: 38px !important;
+    line-height: 1 !important;
+  }
+
   /* EPS Chart View Mode Tabs */
   .btn-eps-tab {
     background: transparent;
@@ -183,14 +192,26 @@
     #btn-download-pdf,
     #parameters-form-card,
     .pe-ceiling-toolbar,
+    .quirk-overlay-wrap,
+    #cq-floating-btn,
+    .quirk-floating-badge,
+    #cq-floating-drawer,
+    #cq-drawer-backdrop,
     #eps-tabs-group,
     #eps-tabs-group2,
+    .ia-subtabs-nav-wrap,
+    #ia-overlay-status-pillbar,
     .modebar,
     button,
     .btn,
     form,
     .autocomplete-dropdown {
       display: none !important;
+    }
+
+    /* Print all 4 sub-tab panes concurrently */
+    .ia-tab-pane {
+      display: block !important;
     }
 
     /* Display the dedicated Executive Publication Header */
@@ -434,6 +455,9 @@
           <i class="fas fa-brain" style="font-size: 0.95rem; color: #A78BFA;"></i>
           <span>AI Analysis (JSON)</span>
         </button>
+        <button type="button" id="btn-header-quirk" onclick="if (window.triggerCaptainQuirk) window.triggerCaptainQuirk(); else if (window.openCaptainQuirkDrawer) window.openCaptainQuirkDrawer(); else if (window.iaSwitchSubTab) window.iaSwitchSubTab('quirk');" class="btn btn-sm" style="background: linear-gradient(135deg, rgba(14, 140, 228, 0.22), rgba(56, 189, 248, 0.3)); border: 1px solid #38BDF8; color: #38BDF8; font-weight: 700; font-size: 0.8125rem; padding: 0.5rem 1.1rem; border-radius: 8px; display: inline-flex; align-items: center; gap: 0.5rem; cursor: pointer; transition: all 0.2s ease;" onmouseover="this.style.background='rgba(56, 189, 248, 0.35)'; this.style.color='#FFFFFF'" onmouseout="this.style.background='linear-gradient(135deg, rgba(14, 140, 228, 0.22), rgba(56, 189, 248, 0.3))'; this.style.color='#38BDF8'">
+          <span>⚡ Captain Quirk</span>
+        </button>
         <button type="button" id="btn-download-pdf" onclick="iaExportAnalysisPDF()" class="btn btn-sm" style="background: linear-gradient(135deg, rgba(14, 140, 228, 0.18), rgba(2, 132, 199, 0.28)); border: 1px solid #38A9F6; color: #38A9F6; font-weight: 700; font-size: 0.8125rem; padding: 0.5rem 1.1rem; border-radius: 8px; display: inline-flex; align-items: center; gap: 0.5rem; cursor: pointer; transition: all 0.2s ease; box-shadow: 0 2px 8px rgba(14, 140, 228, 0.15);" onmouseover="this.style.background='rgba(56, 169, 246, 0.3)'; this.style.boxShadow='0 0 14px rgba(56, 169, 246, 0.4)'" onmouseout="this.style.background='linear-gradient(135deg, rgba(14, 140, 228, 0.18), rgba(2, 132, 199, 0.28))'; this.style.boxShadow='0 2px 8px rgba(14, 140, 228, 0.15)'">
           <i class="fas fa-file-pdf" style="font-size: 0.95rem;"></i>
           <span>Download PDF</span>
@@ -476,20 +500,20 @@
           </div>
 
           <div class="form-row align-items-end">
-            <div class="form-group col-lg-2 col-md-4 mb-3">
+            <div class="col-lg-2 col-md-4 mb-3">
               {{ bsp_sel_form.sdate|as_crispy_field }}
             </div>
-            <div class="form-group col-lg-2 col-md-4 mb-3">
+            <div class="col-lg-2 col-md-4 mb-3">
               {{ bsp_sel_form.edate|as_crispy_field }}
             </div>
-            <div class="form-group col-lg-2 col-md-4 mb-3">
+            <div class="col-lg-2 col-md-4 mb-3">
               {{ bsp_sel_form.yaxis_type|as_crispy_field }}
             </div>
-            <div class="form-group col-lg-3 col-md-6 mb-3">
+            <div class="col-lg-3 col-md-6 mb-3">
               {{ bsp_sel_form.cycle_type|as_crispy_field }}
             </div>
-            <div class="form-group col-lg-3 col-md-6 mb-3">
-              <button type="submit" class="btn btn-primary w-100" style="padding: 0.6rem 1rem;">
+            <div class="col-lg-3 col-md-6 mb-3">
+              <button type="submit" class="btn btn-primary w-100" style="height: 38px; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; margin-bottom: 0;">
                 <i class="fas fa-chart-line mr-2"></i> Run Analysis
               </button>
             </div>
@@ -550,362 +574,450 @@
   </div>
 </div>
 
+<!-- Captain Quirk: Persistent Slide-Over Chat Drawer (Always accessible across all 4 sub-tabs) -->
+{% include 'includes/captain_quirk_drawer.html' %}
+
 <!-- Primary Valuation & Metrics -->
 <div id="ia-analysis-window">
-<div class="row">
-  {% if tbl_div_expectations %}
-  <div class="col-lg-12">
-    {% autoescape off %}
-    {{ tbl_div_expectations }}
-    {% endautoescape %}
-  </div>
-  {% endif %}
 
-  {% if tbl_div_expectations2 %}
-  <div class="col-lg-12">
-    {% autoescape off %}
-    {{ tbl_div_expectations2 }}
-    {% endautoescape %}
-  </div>
-  {% endif %}
-
-  <div class="col-lg-12">
-    <div class="card">
-      <div class="card-header">
-        <h4 style="font-size: 0.9375rem; font-weight: 700; color: #F8FAFC; margin-bottom: 0;">
-          Comparative Performance & Beta Dynamics
-        </h4>
-      </div>
-      <div class="card-body p-0">
-        {% autoescape off %}
-        {{ plot_div_reset }}
-        {% endautoescape %}
-      </div>
+{% if plot_div_reset or plot_div_stock or tbl_div_expectations %}
+<!-- Sub-Tabs Navigation Bar (Sticky beneath parameters) -->
+<div class="ia-subtabs-nav-wrap mb-4 d-print-none" style="position: sticky; top: 12px; z-index: 100; background: rgba(10, 15, 29, 0.95); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); padding: 8px 12px; border-radius: 12px; border: 1px solid rgba(56, 189, 248, 0.25); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);">
+  <div class="d-flex align-items-center justify-content-between flex-wrap" style="gap: 10px;">
+    <div class="d-flex align-items-center gap-2 flex-wrap" role="tablist">
+      <button type="button" class="btn btn-sm ia-sub-tab-btn active" data-tab="charts" onclick="iaSwitchSubTab('charts')" style="background: linear-gradient(135deg, #0E8CE4, #0284C7); border: 1px solid #38BDF8; color: #FFFFFF; font-weight: 700; font-size: 0.82rem; padding: 6px 14px; border-radius: 8px; transition: all 0.2s;">
+        📈 Price &amp; Charts
+      </button>
+      <button type="button" class="btn btn-sm ia-sub-tab-btn" data-tab="tables" onclick="iaSwitchSubTab('tables')" style="background: rgba(15, 23, 42, 0.6); border: 1px solid rgba(51, 65, 85, 0.6); color: #94A3B8; font-weight: 600; font-size: 0.82rem; padding: 6px 14px; border-radius: 8px; transition: all 0.2s;">
+        📊 Historical Earnings
+      </button>
+      <button type="button" class="btn btn-sm ia-sub-tab-btn" data-tab="financials" onclick="iaSwitchSubTab('financials')" style="background: rgba(15, 23, 42, 0.6); border: 1px solid rgba(51, 65, 85, 0.6); color: #94A3B8; font-weight: 600; font-size: 0.82rem; padding: 6px 14px; border-radius: 8px; transition: all 0.2s;">
+        📑 Historical Financials
+      </button>
+      <button type="button" class="btn btn-sm ia-sub-tab-btn" data-tab="quirk" onclick="iaSwitchSubTab('quirk')" style="background: rgba(15, 23, 42, 0.6); border: 1px solid rgba(51, 65, 85, 0.6); color: #94A3B8; font-weight: 600; font-size: 0.82rem; padding: 6px 14px; border-radius: 8px; transition: all 0.2s;">
+        ⚡ Quirk Events &amp; Memo
+      </button>
     </div>
-  </div>
-
-  <div class="col-lg-12">
-    <div class="card">
-      <div class="card-header">
-        <h4 style="font-size: 0.9375rem; font-weight: 700; color: #F8FAFC; margin-bottom: 0;">
-          Regression & Statistical Beta Table
-        </h4>
-      </div>
-      <div class="card-body p-0">
-        {% autoescape off %}
-        {{ tbl_div_reset_beta }}
-        {% endautoescape %}
-      </div>
-    </div>
-  </div>
-
-  {% if plot_div_ttm_eps %}
-  <div class="col-lg-12">
-    <div class="card">
-      <div class="card-header d-flex flex-wrap align-items-center justify-content-between" style="gap: 12px;">
-        <h4 style="font-size: 0.9375rem; font-weight: 700; color: #F8FAFC; margin-bottom: 0;">
-          Trailing (TTM) &amp; Absolute Quarterly EPS Trajectory {% if primary_name %}({{ primary_name }}){% endif %}
-        </h4>
-        <div id="eps-tabs-group" style="display: inline-flex; border-radius: 8px; background: #090D15; padding: 3px; border: 1px solid rgba(255, 255, 255, 0.08);">
-          <button type="button" class="btn-eps-tab active" data-eps-view="both" onclick="iaSwitchEpsView(this, 'both', 'ia-ttm-eps-chart-container')">
-            <i class="fas fa-layer-group"></i> Both (TTM &amp; Quarterly)
-          </button>
-          <button type="button" class="btn-eps-tab" data-eps-view="ttm" onclick="iaSwitchEpsView(this, 'ttm', 'ia-ttm-eps-chart-container')">
-            <i class="fas fa-chart-bar"></i> TTM EPS (Histogram &amp; Trend)
-          </button>
-          <button type="button" class="btn-eps-tab" data-eps-view="qtr" onclick="iaSwitchEpsView(this, 'qtr', 'ia-ttm-eps-chart-container')">
-            <i class="fas fa-chart-line"></i> Absolute Quarterly EPS
-          </button>
-        </div>
-      </div>
-      <div class="card-body p-0" id="ia-ttm-eps-chart-container">
-        {% autoescape off %}
-        {{ plot_div_ttm_eps }}
-        {% endautoescape %}
-      </div>
-    </div>
-  </div>
-  {% endif %}
-
-  {% if plot_div_ttm_eps2 %}
-  <div class="col-lg-12">
-    <div class="card">
-      <div class="card-header d-flex flex-wrap align-items-center justify-content-between" style="gap: 12px;">
-        <h4 style="font-size: 0.9375rem; font-weight: 700; color: #F8FAFC; margin-bottom: 0;">
-          Trailing (TTM) &amp; Absolute Quarterly EPS Trajectory {% if secondary_name %}({{ secondary_name }}){% endif %}
-        </h4>
-        <div id="eps-tabs-group2" style="display: inline-flex; border-radius: 8px; background: #090D15; padding: 3px; border: 1px solid rgba(255, 255, 255, 0.08);">
-          <button type="button" class="btn-eps-tab active" data-eps-view="both" onclick="iaSwitchEpsView(this, 'both', 'ia-ttm-eps-chart-container2')">
-            <i class="fas fa-layer-group"></i> Both (TTM &amp; Quarterly)
-          </button>
-          <button type="button" class="btn-eps-tab" data-eps-view="ttm" onclick="iaSwitchEpsView(this, 'ttm', 'ia-ttm-eps-chart-container2')">
-            <i class="fas fa-chart-bar"></i> TTM EPS (Histogram &amp; Trend)
-          </button>
-          <button type="button" class="btn-eps-tab" data-eps-view="qtr" onclick="iaSwitchEpsView(this, 'qtr', 'ia-ttm-eps-chart-container2')">
-            <i class="fas fa-chart-line"></i> Absolute Quarterly EPS
-          </button>
-        </div>
-      </div>
-      <div class="card-body p-0" id="ia-ttm-eps-chart-container2">
-        {% autoescape off %}
-        {{ plot_div_ttm_eps2 }}
-        {% endautoescape %}
-      </div>
-    </div>
-  </div>
-  {% endif %}
-
-  {% if plot_div_norm_eps %}
-  <div class="col-lg-12">
-    <div class="card">
-      <div class="card-header">
-        <h4 style="font-size: 0.9375rem; font-weight: 700; color: #F8FAFC; margin-bottom: 0;">
-          Normalized Cumulative TTM EPS Trajectory &amp; Relative Value (Base 100)
-        </h4>
-      </div>
-      <div class="card-body p-0">
-        {% autoescape off %}
-        {{ plot_div_norm_eps }}
-        {% endautoescape %}
-      </div>
-    </div>
-  </div>
-  {% endif %}
-
-  {% if plot_div_vol_shock %}
-  <div class="col-lg-12">
-    <div class="card" style="page-break-inside: avoid; break-inside: avoid;">
-      <div class="card-header d-flex justify-content-between align-items-center">
-        <h4 style="font-size: 0.9375rem; font-weight: 700; color: #F8FAFC; margin-bottom: 0;">
-          Relative Volatility &amp; Idiosyncratic Shocks
-        </h4>
-      </div>
-      <div class="card-body p-0">
-        {% autoescape off %}
-        {{ plot_div_vol_shock }}
-        {% endautoescape %}
-      </div>
-    </div>
-  </div>
-  {% endif %}
-
-  {% if plot_div_eps_growth %}
-  <div class="col-lg-12">
-    <div class="card">
-      <div class="card-header">
-        <h4 style="font-size: 0.9375rem; font-weight: 700; color: #F8FAFC; margin-bottom: 0;">
-          Quarterly YoY TTM EPS Growth (%)
-        </h4>
-      </div>
-      <div class="card-body p-0">
-        {% autoescape off %}
-        {{ plot_div_eps_growth }}
-        {% endautoescape %}
-      </div>
-    </div>
-  </div>
-  {% endif %}
-
-  {% if tbl_div_eps %}
-  <div class="col-lg-12">
-    <div class="card">
-      <div class="card-header">
-        <h4 style="font-size: 0.9375rem; font-weight: 700; color: #F8FAFC; margin-bottom: 0;">
-          Quarterly & Trailing (TTM) EPS Ledger {% if primary_name %}({{ primary_name }}){% endif %}
-        </h4>
-      </div>
-      <div class="card-body p-0">
-        {% autoescape off %}
-        {{ tbl_div_eps }}
-        {% endautoescape %}
-      </div>
-    </div>
-  </div>
-  {% endif %}
-
-  {% if tbl_div_eps2 %}
-  <div class="col-lg-12">
-    <div class="card">
-      <div class="card-header">
-        <h4 style="font-size: 0.9375rem; font-weight: 700; color: #F8FAFC; margin-bottom: 0;">
-          Quarterly & Trailing (TTM) EPS Ledger {% if secondary_name %}({{ secondary_name }}){% endif %}
-        </h4>
-      </div>
-      <div class="card-body p-0">
-        {% autoescape off %}
-        {{ tbl_div_eps2 }}
-        {% endautoescape %}
-      </div>
-    </div>
-  </div>
-  {% endif %}
-
-  {% if plot_div_financial_trends %}
-  <div class="col-lg-12">
-    <div class="card">
-      <div class="card-header">
-        <h4 style="font-size: 0.9375rem; font-weight: 700; color: #F8FAFC; margin-bottom: 0;">
-          Annual Financial Trajectory {% if primary_name %}({{ primary_name }}){% endif %}
-        </h4>
-      </div>
-      <div class="card-body p-0">
-        {% autoescape off %}
-        {{ plot_div_financial_trends }}
-        {% endautoescape %}
-      </div>
-    </div>
-  </div>
-  {% endif %}
-
-  {% if tbl_div_financials %}
-  <div class="col-lg-12">
-    {% autoescape off %}
-    {{ tbl_div_financials }}
-    {% endautoescape %}
-  </div>
-  {% endif %}
-
-  {% if plot_div_financial_trends2 %}
-  <div class="col-lg-12">
-    <div class="card">
-      <div class="card-header">
-        <h4 style="font-size: 0.9375rem; font-weight: 700; color: #F8FAFC; margin-bottom: 0;">
-          Annual Financial Trajectory {% if secondary_name %}({{ secondary_name }}){% endif %}
-        </h4>
-      </div>
-      <div class="card-body p-0">
-        {% autoescape off %}
-        {{ plot_div_financial_trends2 }}
-        {% endautoescape %}
-      </div>
-    </div>
-  </div>
-  {% endif %}
-
-  {% if tbl_div_financials2 %}
-  <div class="col-lg-12">
-    {% autoescape off %}
-    {{ tbl_div_financials2 }}
-    {% endautoescape %}
-  </div>
-  {% endif %}
-</div>
-
-<!-- Secondary Analytical Breakdowns -->
-<div class="row">
-  <div class="col-lg-12">
-    <div class="card">
-      <div class="card-header d-flex justify-content-between align-items-center flex-wrap" style="gap: 10px;">
-        <h4 style="font-size: 0.9375rem; font-weight: 700; color: #F8FAFC; margin-bottom: 0;">
-          Normalized Movement (Rebased to 100)
-        </h4>
-        <div class="pe-ceiling-toolbar d-flex align-items-center" style="gap: 8px;">
-          <span style="font-size: 0.72rem; color: #94A3B8; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px;">TTM P/E Cap:</span>
-          <div class="btn-group btn-group-sm" role="group">
-            <button type="button" class="btn btn-sm btn-outline-secondary pe-cap-btn pe-cap-50" onclick="iaApplyPeCap(this, 50)" style="padding: 2px 8px; font-size: 0.72rem; border-color: #334155; color: #94A3B8;">50x</button>
-            <button type="button" class="btn btn-sm btn-outline-secondary pe-cap-btn pe-cap-100" onclick="iaApplyPeCap(this, 100)" style="padding: 2px 8px; font-size: 0.72rem; border-color: #334155; color: #94A3B8;">100x</button>
-            <button type="button" class="btn btn-sm btn-outline-secondary pe-cap-btn pe-cap-150 active" onclick="iaApplyPeCap(this, 150)" style="padding: 2px 8px; font-size: 0.72rem; border-color: #A855F7; color: #A855F7; font-weight: 700;">150x</button>
-            <button type="button" class="btn btn-sm btn-outline-secondary pe-cap-btn pe-cap-auto" onclick="iaApplyPeCap(this, 'auto')" style="padding: 2px 8px; font-size: 0.72rem; border-color: #334155; color: #94A3B8;">Auto</button>
-          </div>
-          <div style="display: flex; align-items: center; gap: 4px; background: #090D15; border: 1px solid #334155; border-radius: 4px; padding: 2px 6px;">
-            <span style="font-size: 0.7rem; color: #64748B;">Max:</span>
-            <input type="number" min="10" max="5000" step="10" value="150" class="pe-custom-input" onchange="iaOnPeCustomChange(this)" onkeyup="if(event.key==='Enter') iaOnPeCustomChange(this)" style="width: 52px; background: transparent; border: none; color: #E2E8F0; font-family: 'JetBrains Mono', monospace; font-size: 0.75rem; text-align: right; outline: none; padding: 0;" title="Enter custom P/E ceiling (e.g. 80, 100, 200)">
-            <span style="font-size: 0.7rem; color: #94A3B8;">x</span>
-          </div>
-          <label class="d-flex align-items-center mb-0 ml-1" style="font-size: 0.7rem; color: #64748B; cursor: pointer;" title="Apply this P/E ceiling to all valuation charts simultaneously">
-            <input type="checkbox" class="pe-sync-all mr-1" checked style="cursor: pointer; accent-color: #A855F7;"> Sync charts
-          </label>
-        </div>
-      </div>
-      <div class="card-body p-0">
-        {% autoescape off %}
-        {{ plot_div_norm }}
-        {% endautoescape %}
-      </div>
-    </div>
-  </div>
-
-  <div class="col-lg-12">
-    <div class="card">
-      <div class="card-header d-flex justify-content-between align-items-center flex-wrap" style="gap: 10px;">
-        <h4 style="font-size: 0.9375rem; font-weight: 700; color: #F8FAFC; margin-bottom: 0;">
-          Asset Absolute Price Trajectory {% if primary_name %}({{ primary_name }}){% endif %}
-        </h4>
-        <div class="pe-ceiling-toolbar d-flex align-items-center" style="gap: 8px;">
-          <span style="font-size: 0.72rem; color: #94A3B8; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px;">TTM P/E Cap:</span>
-          <div class="btn-group btn-group-sm" role="group">
-            <button type="button" class="btn btn-sm btn-outline-secondary pe-cap-btn pe-cap-50" onclick="iaApplyPeCap(this, 50)" style="padding: 2px 8px; font-size: 0.72rem; border-color: #334155; color: #94A3B8;">50x</button>
-            <button type="button" class="btn btn-sm btn-outline-secondary pe-cap-btn pe-cap-100" onclick="iaApplyPeCap(this, 100)" style="padding: 2px 8px; font-size: 0.72rem; border-color: #334155; color: #94A3B8;">100x</button>
-            <button type="button" class="btn btn-sm btn-outline-secondary pe-cap-btn pe-cap-150 active" onclick="iaApplyPeCap(this, 150)" style="padding: 2px 8px; font-size: 0.72rem; border-color: #A855F7; color: #A855F7; font-weight: 700;">150x</button>
-            <button type="button" class="btn btn-sm btn-outline-secondary pe-cap-btn pe-cap-auto" onclick="iaApplyPeCap(this, 'auto')" style="padding: 2px 8px; font-size: 0.72rem; border-color: #334155; color: #94A3B8;">Auto</button>
-          </div>
-          <div style="display: flex; align-items: center; gap: 4px; background: #090D15; border: 1px solid #334155; border-radius: 4px; padding: 2px 6px;">
-            <span style="font-size: 0.7rem; color: #64748B;">Max:</span>
-            <input type="number" min="10" max="5000" step="10" value="150" class="pe-custom-input" onchange="iaOnPeCustomChange(this)" onkeyup="if(event.key==='Enter') iaOnPeCustomChange(this)" style="width: 52px; background: transparent; border: none; color: #E2E8F0; font-family: 'JetBrains Mono', monospace; font-size: 0.75rem; text-align: right; outline: none; padding: 0;" title="Enter custom P/E ceiling (e.g. 80, 100, 200)">
-            <span style="font-size: 0.7rem; color: #94A3B8;">x</span>
-          </div>
-          <label class="d-flex align-items-center mb-0 ml-1" style="font-size: 0.7rem; color: #64748B; cursor: pointer;" title="Apply this P/E ceiling to all valuation charts simultaneously">
-            <input type="checkbox" class="pe-sync-all mr-1" checked style="cursor: pointer; accent-color: #A855F7;"> Sync charts
-          </label>
-        </div>
-      </div>
-      <div class="card-body p-0">
-        {% autoescape off %}
-        {{ plot_div_stock }}
-        {% endautoescape %}
-      </div>
-    </div>
-  </div>
-
-  {% if plot_div_stock2 %}
-  <div class="col-lg-12">
-    <div class="card">
-      <div class="card-header d-flex justify-content-between align-items-center flex-wrap" style="gap: 10px;">
-        <h4 style="font-size: 0.9375rem; font-weight: 700; color: #F8FAFC; margin-bottom: 0;">
-          Asset Absolute Price Trajectory {% if secondary_name %}({{ secondary_name }}){% endif %}
-        </h4>
-        <div class="pe-ceiling-toolbar d-flex align-items-center" style="gap: 8px;">
-          <span style="font-size: 0.72rem; color: #94A3B8; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px;">TTM P/E Cap:</span>
-          <div class="btn-group btn-group-sm" role="group">
-            <button type="button" class="btn btn-sm btn-outline-secondary pe-cap-btn pe-cap-50" onclick="iaApplyPeCap(this, 50)" style="padding: 2px 8px; font-size: 0.72rem; border-color: #334155; color: #94A3B8;">50x</button>
-            <button type="button" class="btn btn-sm btn-outline-secondary pe-cap-btn pe-cap-100" onclick="iaApplyPeCap(this, 100)" style="padding: 2px 8px; font-size: 0.72rem; border-color: #334155; color: #94A3B8;">100x</button>
-            <button type="button" class="btn btn-sm btn-outline-secondary pe-cap-btn pe-cap-150 active" onclick="iaApplyPeCap(this, 150)" style="padding: 2px 8px; font-size: 0.72rem; border-color: #A855F7; color: #A855F7; font-weight: 700;">150x</button>
-            <button type="button" class="btn btn-sm btn-outline-secondary pe-cap-btn pe-cap-auto" onclick="iaApplyPeCap(this, 'auto')" style="padding: 2px 8px; font-size: 0.72rem; border-color: #334155; color: #94A3B8;">Auto</button>
-          </div>
-          <div style="display: flex; align-items: center; gap: 4px; background: #090D15; border: 1px solid #334155; border-radius: 4px; padding: 2px 6px;">
-            <span style="font-size: 0.7rem; color: #64748B;">Max:</span>
-            <input type="number" min="10" max="5000" step="10" value="150" class="pe-custom-input" onchange="iaOnPeCustomChange(this)" onkeyup="if(event.key==='Enter') iaOnPeCustomChange(this)" style="width: 52px; background: transparent; border: none; color: #E2E8F0; font-family: 'JetBrains Mono', monospace; font-size: 0.75rem; text-align: right; outline: none; padding: 0;" title="Enter custom P/E ceiling (e.g. 80, 100, 200)">
-            <span style="font-size: 0.7rem; color: #94A3B8;">x</span>
-          </div>
-          <label class="d-flex align-items-center mb-0 ml-1" style="font-size: 0.7rem; color: #64748B; cursor: pointer;" title="Apply this P/E ceiling to all valuation charts simultaneously">
-            <input type="checkbox" class="pe-sync-all mr-1" checked style="cursor: pointer; accent-color: #A855F7;"> Sync charts
-          </label>
-        </div>
-      </div>
-      <div class="card-body p-0">
-        {% autoescape off %}
-        {{ plot_div_stock2 }}
-        {% endautoescape %}
-      </div>
-    </div>
-  </div>
-  {% endif %}
-
-  <div class="col-lg-12">
-    <div class="card">
-      <div class="card-header">
-        <h4 style="font-size: 0.9375rem; font-weight: 700; color: #F8FAFC; margin-bottom: 0;">
-          Benchmark Market Index Movement
-        </h4>
-      </div>
-      <div class="card-body p-0">
-        {% autoescape off %}
-        {{ plot_div_ben }}
-        {% endautoescape %}
-      </div>
+    
+    <div class="d-flex align-items-center gap-2" style="font-size: 0.75rem;">
+      <span style="color: #94A3B8;">Mode:</span>
+      <span class="badge" style="background: rgba(14, 140, 228, 0.15); color: #38BDF8; border: 1px solid rgba(56, 189, 248, 0.3);">
+        {% if secondary_name %}Pair Analysis{% else %}Solo Analysis{% endif %}
+      </span>
     </div>
   </div>
 </div>
+{% endif %}
+
+<!-- ============================================================== -->
+<!-- SUB-TAB 1: Price & Charts                                      -->
+<!-- ============================================================== -->
+<div class="ia-tab-pane" data-pane="charts" style="display: block;">
+  <!-- Active Overlay Status Pill Bar -->
+  <div id="ia-overlay-status-pillbar" class="d-flex align-items-center justify-content-between p-2 px-3 mb-3 rounded" style="background: rgba(14, 140, 228, 0.08); border: 1px solid rgba(56, 189, 248, 0.25); font-size: 0.8rem;">
+    <div class="d-flex align-items-center gap-2" style="color: #E2E8F0;">
+      <span style="color: #38BDF8; font-size: 1rem;">⚡</span>
+      <span id="ia-chart-overlay-count-text">Active Overlays: <b>0 Events Overlaid</b></span>
+    </div>
+    <button type="button" class="btn btn-sm" onclick="iaSwitchSubTab('quirk')" style="background: rgba(56, 189, 248, 0.15); border: 1px solid rgba(56, 189, 248, 0.35); color: #38BDF8; font-size: 0.72rem; padding: 3px 10px; border-radius: 4px; font-weight: 600; cursor: pointer;">
+      Manage in Quirk Events →
+    </button>
+  </div>
+
+  <div class="row">
+    {% if tbl_div_expectations %}
+    <div class="col-lg-12">
+      {% autoescape off %}
+      {{ tbl_div_expectations }}
+      {% endautoescape %}
+    </div>
+    {% endif %}
+
+    {% if tbl_div_expectations2 %}
+    <div class="col-lg-12">
+      {% autoescape off %}
+      {{ tbl_div_expectations2 }}
+      {% endautoescape %}
+    </div>
+    {% endif %}
+
+    <!-- Primary Price & TTM PE Subplot -->
+    <div class="col-lg-12">
+      <div class="card" id="ia-primary-stock-card">
+        <div class="card-header d-flex justify-content-between align-items-center flex-wrap" style="gap: 10px;">
+          <h4 style="font-size: 0.9375rem; font-weight: 700; color: #F8FAFC; margin-bottom: 0;">
+            Asset Absolute Price Trajectory {% if primary_name %}({{ primary_name }}){% endif %}
+          </h4>
+          <div class="pe-ceiling-toolbar d-flex align-items-center" style="gap: 8px;">
+            <label class="d-flex align-items-center mb-0 mr-2 quirk-overlay-wrap" style="font-size: 0.72rem; color: #38BDF8; cursor: pointer; font-weight: 600;" title="Overlay Captain Quirk catalysts & regime shifts onto price & valuation charts">
+              <input type="checkbox" class="chk-quirk-overlays mr-1" onchange="window.iaToggleQuirkOverlays(this.checked)" style="accent-color: #38BDF8; cursor: pointer;">
+              <span>⚡ Quirk Overlays</span>
+            </label>
+            <span style="font-size: 0.72rem; color: #94A3B8; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px;">TTM P/E Cap:</span>
+            <div class="btn-group btn-group-sm" role="group">
+              <button type="button" class="btn btn-sm btn-outline-secondary pe-cap-btn pe-cap-50" onclick="iaApplyPeCap(this, 50)" style="padding: 2px 8px; font-size: 0.72rem; border-color: #334155; color: #94A3B8;">50x</button>
+              <button type="button" class="btn btn-sm btn-outline-secondary pe-cap-btn pe-cap-100" onclick="iaApplyPeCap(this, 100)" style="padding: 2px 8px; font-size: 0.72rem; border-color: #334155; color: #94A3B8;">100x</button>
+              <button type="button" class="btn btn-sm btn-outline-secondary pe-cap-btn pe-cap-150 active" onclick="iaApplyPeCap(this, 150)" style="padding: 2px 8px; font-size: 0.72rem; border-color: #A855F7; color: #A855F7; font-weight: 700;">150x</button>
+              <button type="button" class="btn btn-sm btn-outline-secondary pe-cap-btn pe-cap-auto" onclick="iaApplyPeCap(this, 'auto')" style="padding: 2px 8px; font-size: 0.72rem; border-color: #334155; color: #94A3B8;">Auto</button>
+            </div>
+            <div style="display: flex; align-items: center; gap: 4px; background: #090D15; border: 1px solid #334155; border-radius: 4px; padding: 2px 6px;">
+              <span style="font-size: 0.7rem; color: #64748B;">Max:</span>
+              <input type="number" min="10" max="5000" step="10" value="150" class="pe-custom-input" onchange="iaOnPeCustomChange(this)" onkeyup="if(event.key==='Enter') iaOnPeCustomChange(this)" style="width: 52px; background: transparent; border: none; color: #E2E8F0; font-family: 'JetBrains Mono', monospace; font-size: 0.75rem; text-align: right; outline: none; padding: 0;" title="Enter custom P/E ceiling (e.g. 80, 100, 200)">
+              <span style="font-size: 0.7rem; color: #94A3B8;">x</span>
+            </div>
+            <label class="d-flex align-items-center mb-0 ml-1" style="font-size: 0.7rem; color: #64748B; cursor: pointer;" title="Apply this P/E ceiling to all valuation charts simultaneously">
+              <input type="checkbox" class="pe-sync-all mr-1" checked style="cursor: pointer; accent-color: #A855F7;"> Sync charts
+            </label>
+          </div>
+        </div>
+        <div class="card-body p-0">
+          {% autoescape off %}
+          {{ plot_div_stock }}
+          {% endautoescape %}
+        </div>
+      </div>
+    </div>
+
+    <!-- Secondary Price & TTM PE Subplot (if Pair mode) -->
+    {% if plot_div_stock2 %}
+    <div class="col-lg-12">
+      <div class="card" id="ia-secondary-stock-card">
+        <div class="card-header d-flex justify-content-between align-items-center flex-wrap" style="gap: 10px;">
+          <h4 style="font-size: 0.9375rem; font-weight: 700; color: #F8FAFC; margin-bottom: 0;">
+            Asset Absolute Price Trajectory {% if secondary_name %}({{ secondary_name }}){% endif %}
+          </h4>
+          <div class="pe-ceiling-toolbar d-flex align-items-center" style="gap: 8px;">
+            <label class="d-flex align-items-center mb-0 mr-2 quirk-overlay-wrap" style="font-size: 0.72rem; color: #38BDF8; cursor: pointer; font-weight: 600;" title="Overlay Captain Quirk catalysts & regime shifts onto price & valuation charts">
+              <input type="checkbox" class="chk-quirk-overlays mr-1" onchange="window.iaToggleQuirkOverlays(this.checked)" style="accent-color: #38BDF8; cursor: pointer;">
+              <span>⚡ Quirk Overlays</span>
+            </label>
+            <span style="font-size: 0.72rem; color: #94A3B8; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px;">TTM P/E Cap:</span>
+            <div class="btn-group btn-group-sm" role="group">
+              <button type="button" class="btn btn-sm btn-outline-secondary pe-cap-btn pe-cap-50" onclick="iaApplyPeCap(this, 50)" style="padding: 2px 8px; font-size: 0.72rem; border-color: #334155; color: #94A3B8;">50x</button>
+              <button type="button" class="btn btn-sm btn-outline-secondary pe-cap-btn pe-cap-100" onclick="iaApplyPeCap(this, 100)" style="padding: 2px 8px; font-size: 0.72rem; border-color: #334155; color: #94A3B8;">100x</button>
+              <button type="button" class="btn btn-sm btn-outline-secondary pe-cap-btn pe-cap-150 active" onclick="iaApplyPeCap(this, 150)" style="padding: 2px 8px; font-size: 0.72rem; border-color: #A855F7; color: #A855F7; font-weight: 700;">150x</button>
+              <button type="button" class="btn btn-sm btn-outline-secondary pe-cap-btn pe-cap-auto" onclick="iaApplyPeCap(this, 'auto')" style="padding: 2px 8px; font-size: 0.72rem; border-color: #334155; color: #94A3B8;">Auto</button>
+            </div>
+            <div style="display: flex; align-items: center; gap: 4px; background: #090D15; border: 1px solid #334155; border-radius: 4px; padding: 2px 6px;">
+              <span style="font-size: 0.7rem; color: #64748B;">Max:</span>
+              <input type="number" min="10" max="5000" step="10" value="150" class="pe-custom-input" onchange="iaOnPeCustomChange(this)" onkeyup="if(event.key==='Enter') iaOnPeCustomChange(this)" style="width: 52px; background: transparent; border: none; color: #E2E8F0; font-family: 'JetBrains Mono', monospace; font-size: 0.75rem; text-align: right; outline: none; padding: 0;" title="Enter custom P/E ceiling (e.g. 80, 100, 200)">
+              <span style="font-size: 0.7rem; color: #94A3B8;">x</span>
+            </div>
+            <label class="d-flex align-items-center mb-0 ml-1" style="font-size: 0.7rem; color: #64748B; cursor: pointer;" title="Apply this P/E ceiling to all valuation charts simultaneously">
+              <input type="checkbox" class="pe-sync-all mr-1" checked style="cursor: pointer; accent-color: #A855F7;"> Sync charts
+            </label>
+          </div>
+        </div>
+        <div class="card-body p-0">
+          {% autoescape off %}
+          {{ plot_div_stock2 }}
+          {% endautoescape %}
+        </div>
+      </div>
+    </div>
+    {% endif %}
+
+    <!-- Normalized Movement (Rebased to 100) -->
+    <div class="col-lg-12">
+      <div class="card">
+        <div class="card-header d-flex justify-content-between align-items-center flex-wrap" style="gap: 10px;">
+          <h4 style="font-size: 0.9375rem; font-weight: 700; color: #F8FAFC; margin-bottom: 0;">
+            Normalized Movement (Rebased to 100)
+          </h4>
+          <div class="pe-ceiling-toolbar d-flex align-items-center" style="gap: 8px;">
+            <span style="font-size: 0.72rem; color: #94A3B8; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px;">TTM P/E Cap:</span>
+            <div class="btn-group btn-group-sm" role="group">
+              <button type="button" class="btn btn-sm btn-outline-secondary pe-cap-btn pe-cap-50" onclick="iaApplyPeCap(this, 50)" style="padding: 2px 8px; font-size: 0.72rem; border-color: #334155; color: #94A3B8;">50x</button>
+              <button type="button" class="btn btn-sm btn-outline-secondary pe-cap-btn pe-cap-100" onclick="iaApplyPeCap(this, 100)" style="padding: 2px 8px; font-size: 0.72rem; border-color: #334155; color: #94A3B8;">100x</button>
+              <button type="button" class="btn btn-sm btn-outline-secondary pe-cap-btn pe-cap-150 active" onclick="iaApplyPeCap(this, 150)" style="padding: 2px 8px; font-size: 0.72rem; border-color: #A855F7; color: #A855F7; font-weight: 700;">150x</button>
+              <button type="button" class="btn btn-sm btn-outline-secondary pe-cap-btn pe-cap-auto" onclick="iaApplyPeCap(this, 'auto')" style="padding: 2px 8px; font-size: 0.72rem; border-color: #334155; color: #94A3B8;">Auto</button>
+            </div>
+            <div style="display: flex; align-items: center; gap: 4px; background: #090D15; border: 1px solid #334155; border-radius: 4px; padding: 2px 6px;">
+              <span style="font-size: 0.7rem; color: #64748B;">Max:</span>
+              <input type="number" min="10" max="5000" step="10" value="150" class="pe-custom-input" onchange="iaOnPeCustomChange(this)" onkeyup="if(event.key==='Enter') iaOnPeCustomChange(this)" style="width: 52px; background: transparent; border: none; color: #E2E8F0; font-family: 'JetBrains Mono', monospace; font-size: 0.75rem; text-align: right; outline: none; padding: 0;" title="Enter custom P/E ceiling (e.g. 80, 100, 200)">
+              <span style="font-size: 0.7rem; color: #94A3B8;">x</span>
+            </div>
+            <label class="d-flex align-items-center mb-0 ml-1" style="font-size: 0.7rem; color: #64748B; cursor: pointer;" title="Apply this P/E ceiling to all valuation charts simultaneously">
+              <input type="checkbox" class="pe-sync-all mr-1" checked style="cursor: pointer; accent-color: #A855F7;"> Sync charts
+            </label>
+          </div>
+        </div>
+        <div class="card-body p-0">
+          {% autoescape off %}
+          {{ plot_div_norm }}
+          {% endautoescape %}
+        </div>
+      </div>
+    </div>
+
+    <!-- Benchmark Market Index Movement -->
+    <div class="col-lg-12">
+      <div class="card" id="ia-benchmark-stock-card">
+        <div class="card-header d-flex justify-content-between align-items-center flex-wrap" style="gap: 10px;">
+          <h4 style="font-size: 0.9375rem; font-weight: 700; color: #F8FAFC; margin-bottom: 0;">
+            Benchmark Market Index Movement
+          </h4>
+          <div class="d-flex align-items-center" style="gap: 8px;">
+            <label class="d-flex align-items-center mb-0 quirk-overlay-wrap" style="font-size: 0.72rem; color: #38BDF8; cursor: pointer; font-weight: 600;" title="Overlay Captain Quirk catalysts & regime shifts onto benchmark chart">
+              <input type="checkbox" class="chk-quirk-overlays mr-1" onchange="window.iaToggleQuirkOverlays(this.checked)" style="accent-color: #38BDF8; cursor: pointer;">
+              <span>⚡ Quirk Overlays</span>
+            </label>
+          </div>
+        </div>
+        <div class="card-body p-0">
+          {% autoescape off %}
+          {{ plot_div_ben }}
+          {% endautoescape %}
+        </div>
+      </div>
+    </div>
+
+    <!-- Comparative Performance & Beta Dynamics -->
+    <div class="col-lg-12">
+      <div class="card">
+        <div class="card-header">
+          <h4 style="font-size: 0.9375rem; font-weight: 700; color: #F8FAFC; margin-bottom: 0;">
+            Comparative Performance &amp; Beta Dynamics
+          </h4>
+        </div>
+        <div class="card-body p-0">
+          {% autoescape off %}
+          {{ plot_div_reset }}
+          {% endautoescape %}
+        </div>
+      </div>
+    </div>
+
+    <!-- Relative Volatility & Shocks -->
+    {% if plot_div_vol_shock %}
+    <div class="col-lg-12">
+      <div class="card" style="page-break-inside: avoid; break-inside: avoid;">
+        <div class="card-header d-flex justify-content-between align-items-center">
+          <h4 style="font-size: 0.9375rem; font-weight: 700; color: #F8FAFC; margin-bottom: 0;">
+            Relative Volatility &amp; Idiosyncratic Shocks
+          </h4>
+        </div>
+        <div class="card-body p-0">
+          {% autoescape off %}
+          {{ plot_div_vol_shock }}
+          {% endautoescape %}
+        </div>
+      </div>
+    </div>
+    {% endif %}
+  </div>
+</div>
+
+<!-- ============================================================== -->
+<!-- SUB-TAB 2: Historical Earnings                                 -->
+<!-- ============================================================== -->
+<div class="ia-tab-pane" data-pane="tables" style="display: none;">
+  <div class="row">
+    <div class="col-lg-12">
+      <div class="card">
+        <div class="card-header">
+          <h4 style="font-size: 0.9375rem; font-weight: 700; color: #F8FAFC; margin-bottom: 0;">
+            Regression &amp; Statistical Beta Table
+          </h4>
+        </div>
+        <div class="card-body p-0">
+          {% autoescape off %}
+          {{ tbl_div_reset_beta }}
+          {% endautoescape %}
+        </div>
+      </div>
+    </div>
+
+    {% if plot_div_ttm_eps %}
+    <div class="col-lg-12">
+      <div class="card">
+        <div class="card-header d-flex flex-wrap align-items-center justify-content-between" style="gap: 12px;">
+          <h4 style="font-size: 0.9375rem; font-weight: 700; color: #F8FAFC; margin-bottom: 0;">
+            Trailing (TTM) &amp; Absolute Quarterly EPS Trajectory {% if primary_name %}({{ primary_name }}){% endif %}
+          </h4>
+          <div id="eps-tabs-group" style="display: inline-flex; border-radius: 8px; background: #090D15; padding: 3px; border: 1px solid rgba(255, 255, 255, 0.08);">
+            <button type="button" class="btn-eps-tab active" data-eps-view="both" onclick="iaSwitchEpsView(this, 'both', 'ia-ttm-eps-chart-container')">
+              <i class="fas fa-layer-group"></i> Both (TTM &amp; Quarterly)
+            </button>
+            <button type="button" class="btn-eps-tab" data-eps-view="ttm" onclick="iaSwitchEpsView(this, 'ttm', 'ia-ttm-eps-chart-container')">
+              <i class="fas fa-chart-bar"></i> TTM EPS (Histogram &amp; Trend)
+            </button>
+            <button type="button" class="btn-eps-tab" data-eps-view="qtr" onclick="iaSwitchEpsView(this, 'qtr', 'ia-ttm-eps-chart-container')">
+              <i class="fas fa-chart-line"></i> Absolute Quarterly EPS
+            </button>
+          </div>
+        </div>
+        <div class="card-body p-0" id="ia-ttm-eps-chart-container">
+          {% autoescape off %}
+          {{ plot_div_ttm_eps }}
+          {% endautoescape %}
+        </div>
+      </div>
+    </div>
+    {% endif %}
+
+    {% if plot_div_ttm_eps2 %}
+    <div class="col-lg-12">
+      <div class="card">
+        <div class="card-header d-flex flex-wrap align-items-center justify-content-between" style="gap: 12px;">
+          <h4 style="font-size: 0.9375rem; font-weight: 700; color: #F8FAFC; margin-bottom: 0;">
+            Trailing (TTM) &amp; Absolute Quarterly EPS Trajectory {% if secondary_name %}({{ secondary_name }}){% endif %}
+          </h4>
+          <div id="eps-tabs-group2" style="display: inline-flex; border-radius: 8px; background: #090D15; padding: 3px; border: 1px solid rgba(255, 255, 255, 0.08);">
+            <button type="button" class="btn-eps-tab active" data-eps-view="both" onclick="iaSwitchEpsView(this, 'both', 'ia-ttm-eps-chart-container2')">
+              <i class="fas fa-layer-group"></i> Both (TTM &amp; Quarterly)
+            </button>
+            <button type="button" class="btn-eps-tab" data-eps-view="ttm" onclick="iaSwitchEpsView(this, 'ttm', 'ia-ttm-eps-chart-container2')">
+              <i class="fas fa-chart-bar"></i> TTM EPS (Histogram &amp; Trend)
+            </button>
+            <button type="button" class="btn-eps-tab" data-eps-view="qtr" onclick="iaSwitchEpsView(this, 'qtr', 'ia-ttm-eps-chart-container2')">
+              <i class="fas fa-chart-line"></i> Absolute Quarterly EPS
+            </button>
+          </div>
+        </div>
+        <div class="card-body p-0" id="ia-ttm-eps-chart-container2">
+          {% autoescape off %}
+          {{ plot_div_ttm_eps2 }}
+          {% endautoescape %}
+        </div>
+      </div>
+    </div>
+    {% endif %}
+
+    {% if plot_div_norm_eps %}
+    <div class="col-lg-12">
+      <div class="card">
+        <div class="card-header">
+          <h4 style="font-size: 0.9375rem; font-weight: 700; color: #F8FAFC; margin-bottom: 0;">
+            Normalized Cumulative TTM EPS Trajectory &amp; Relative Value (Base 100)
+          </h4>
+        </div>
+        <div class="card-body p-0">
+          {% autoescape off %}
+          {{ plot_div_norm_eps }}
+          {% endautoescape %}
+        </div>
+      </div>
+    </div>
+    {% endif %}
+
+    {% if plot_div_eps_growth %}
+    <div class="col-lg-12">
+      <div class="card">
+        <div class="card-header">
+          <h4 style="font-size: 0.9375rem; font-weight: 700; color: #F8FAFC; margin-bottom: 0;">
+            Quarterly YoY TTM EPS Growth (%)
+          </h4>
+        </div>
+        <div class="card-body p-0">
+          {% autoescape off %}
+          {{ plot_div_eps_growth }}
+          {% endautoescape %}
+        </div>
+      </div>
+    </div>
+    {% endif %}
+
+    {% if tbl_div_eps %}
+    <div class="col-lg-12">
+      <div class="card">
+        <div class="card-header">
+          <h4 style="font-size: 0.9375rem; font-weight: 700; color: #F8FAFC; margin-bottom: 0;">
+            Quarterly &amp; Trailing (TTM) EPS Ledger {% if primary_name %}({{ primary_name }}){% endif %}
+          </h4>
+        </div>
+        <div class="card-body p-0">
+          {% autoescape off %}
+          {{ tbl_div_eps }}
+          {% endautoescape %}
+        </div>
+      </div>
+    </div>
+    {% endif %}
+
+    {% if tbl_div_eps2 %}
+    <div class="col-lg-12">
+      <div class="card">
+        <div class="card-header">
+          <h4 style="font-size: 0.9375rem; font-weight: 700; color: #F8FAFC; margin-bottom: 0;">
+            Quarterly &amp; Trailing (TTM) EPS Ledger {% if secondary_name %}({{ secondary_name }}){% endif %}
+          </h4>
+        </div>
+        <div class="card-body p-0">
+          {% autoescape off %}
+          {{ tbl_div_eps2 }}
+          {% endautoescape %}
+        </div>
+      </div>
+    </div>
+    {% endif %}
+  </div>
+</div>
+
+<!-- ============================================================== -->
+<!-- SUB-TAB 3: Historical Financials                               -->
+<!-- ============================================================== -->
+<div class="ia-tab-pane" data-pane="financials" style="display: none;">
+  <div class="row">
+    {% if plot_div_financial_trends %}
+    <div class="col-lg-12">
+      <div class="card">
+        <div class="card-header">
+          <h4 style="font-size: 0.9375rem; font-weight: 700; color: #F8FAFC; margin-bottom: 0;">
+            Annual Financial Trajectory {% if primary_name %}({{ primary_name }}){% endif %}
+          </h4>
+        </div>
+        <div class="card-body p-0">
+          {% autoescape off %}
+          {{ plot_div_financial_trends }}
+          {% endautoescape %}
+        </div>
+      </div>
+    </div>
+    {% endif %}
+
+    {% if tbl_div_financials %}
+    <div class="col-lg-12">
+      {% autoescape off %}
+      {{ tbl_div_financials }}
+      {% endautoescape %}
+    </div>
+    {% endif %}
+
+    {% if plot_div_financial_trends2 %}
+    <div class="col-lg-12">
+      <div class="card">
+        <div class="card-header">
+          <h4 style="font-size: 0.9375rem; font-weight: 700; color: #F8FAFC; margin-bottom: 0;">
+            Annual Financial Trajectory {% if secondary_name %}({{ secondary_name }}){% endif %}
+          </h4>
+        </div>
+        <div class="card-body p-0">
+          {% autoescape off %}
+          {{ plot_div_financial_trends2 }}
+          {% endautoescape %}
+        </div>
+      </div>
+    </div>
+    {% endif %}
+
+    {% if tbl_div_financials2 %}
+    <div class="col-lg-12">
+      {% autoescape off %}
+      {{ tbl_div_financials2 }}
+      {% endautoescape %}
+    </div>
+    {% endif %}
+  </div>
+</div>
+
+<!-- ============================================================== -->
+<!-- SUB-TAB 4: Quirk Events & Memo                                 -->
+<!-- ============================================================== -->
+<div class="ia-tab-pane" data-pane="quirk" style="display: none;">
+  {% include 'includes/captain_quirk_widget.html' %}
+</div>
+
 </div>
 <!-- /#ia-analysis-window -->
 
@@ -1298,7 +1410,78 @@ function iaExportAnalysisPDF() {
   }
 }
 
+// --- Sub-Tab Switching Controller ---
+window.iaSwitchSubTab = function(tabName) {
+  if (!tabName) return;
+
+  // 1. Update button active states and styling
+  const buttons = document.querySelectorAll('.ia-sub-tab-btn');
+  buttons.forEach(btn => {
+    const isTarget = btn.getAttribute('data-tab') === tabName;
+    if (isTarget) {
+      btn.classList.add('active');
+      btn.style.background = 'linear-gradient(135deg, #0E8CE4, #0284C7)';
+      btn.style.borderColor = '#38BDF8';
+      btn.style.color = '#FFFFFF';
+      btn.style.boxShadow = '0 0 12px rgba(14, 140, 228, 0.4)';
+    } else {
+      btn.classList.remove('active');
+      btn.style.background = 'rgba(15, 23, 42, 0.6)';
+      btn.style.borderColor = 'rgba(56, 189, 248, 0.2)';
+      btn.style.color = '#94A3B8';
+      btn.style.boxShadow = 'none';
+    }
+  });
+
+  // 2. Toggle tab pane visibility
+  const panes = document.querySelectorAll('.ia-tab-pane');
+  panes.forEach(pane => {
+    if (pane.getAttribute('data-pane') === tabName) {
+      pane.style.display = 'block';
+    } else {
+      pane.style.display = 'none';
+    }
+  });
+
+  // 3. Persist selection in sessionStorage
+  try {
+    sessionStorage.setItem('ia_active_subtab', tabName);
+  } catch (e) {}
+
+  // 4. Trigger Plotly resize for all plots in newly visible pane after display:block recalculation
+  setTimeout(function() {
+    if (window.Plotly) {
+      const activePane = document.querySelector(`.ia-tab-pane[data-pane="${tabName}"]`);
+      if (activePane) {
+        const plots = activePane.querySelectorAll('.js-plotly-plot, .plotly-graph-div');
+        plots.forEach(plot => {
+          try {
+            Plotly.Plots.resize(plot);
+          } catch (err) {}
+        });
+      }
+    }
+  }, 60);
+
+  // 5. If switching to quirk, ensure Captain Quirk container is active
+  if (tabName === 'quirk' && window.initCaptainQuirk) {
+    window.initCaptainQuirk();
+  }
+
+  // 6. If switching to charts, ensure active overlays are rendered
+  if (tabName === 'charts' && window.applyCurrentOverlaysToPlotly) {
+    window.applyCurrentOverlaysToPlotly();
+  }
+};
+
 $(document).ready(function() {
+  // Restore saved sub-tab state if any
+  try {
+    const savedTab = sessionStorage.getItem('ia_active_subtab');
+    if (savedTab && document.querySelector(`.ia-sub-tab-btn[data-tab="${savedTab}"]`)) {
+      window.iaSwitchSubTab(savedTab);
+    }
+  } catch (e) {}
   function setupStockAutocomplete(inputSelector, dropdownSelector, groupSelector) {
     const $input = $(inputSelector);
     const $dropdown = $(dropdownSelector);
