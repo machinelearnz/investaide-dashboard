@@ -36,6 +36,7 @@ CATEGORY_LITERAL = Literal[
     "Capital Allocation / Share Count",
     "Cycle / Beta Divergence",
     "Event / Volatility Shock",
+    "Macro / Commodity & FX Sensitivity",
 ]
 
 CONFIDENCE_LITERAL = Literal["High", "Medium", "Insufficient Context"]
@@ -50,7 +51,8 @@ class QuirkItem(BaseModel):
         description=(
             "Exactly one of: 'Valuation Re-rating', 'EPS Inflection / Stagnation', "
             "'Margin / Exceptional Item', 'Capital Allocation / Share Count', "
-            "'Cycle / Beta Divergence', 'Event / Volatility Shock'."
+            "'Cycle / Beta Divergence', 'Event / Volatility Shock', "
+            "'Macro / Commodity & FX Sensitivity'."
         ),
     )
     data_observation: str = Field(
@@ -109,11 +111,14 @@ class QuirkItem(BaseModel):
             "cycle": "Cycle / Beta Divergence",
             "beta": "Cycle / Beta Divergence",
             "pair": "Cycle / Beta Divergence",
+            "macro / commodity & fx sensitivity": "Macro / Commodity & FX Sensitivity",
+            "macro": "Macro / Commodity & FX Sensitivity",
+            "commodity": "Macro / Commodity & FX Sensitivity",
+            "crude": "Macro / Commodity & FX Sensitivity",
+            "gold": "Macro / Commodity & FX Sensitivity",
+            "currency": "Macro / Commodity & FX Sensitivity",
+            "fx": "Macro / Commodity & FX Sensitivity",
         }
-        for k, target in mapping.items():
-            if k in v_norm:
-                return target
-        return "Valuation Re-rating"
         for k, target in mapping.items():
             if k in v_norm:
                 return target
@@ -211,9 +216,10 @@ class QuirkReport(BaseModel):
                     else:
                         q_copy["category"] = "Cycle / Beta Divergence"
 
-            # Clean and sanitize search query
+            # Clean and sanitize search query (strip tickers, jargon, and wrapping double-quotes)
             if "search_query" in q_copy and isinstance(q_copy["search_query"], str):
                 sq = q_copy["search_query"]
+                sq = sq.replace('"', "")
                 sq = _re.sub(r"\.(NS|BO)\b", "", sq, flags=_re.IGNORECASE).strip()
                 sq = _re.sub(r"\^[A-Za-z0-9]+\b", "", sq).strip()
                 for term in ["RelVal", "Base100", "base100", "Cycle 1", "Cycle 2", "Cycle 3", "Cycle 4", "pair_price_multiplier"]:
@@ -249,19 +255,82 @@ class QuirkReport(BaseModel):
         return sanitized_list
 
 
+def clean_entity_for_search(name: str) -> str:
+    """
+    Strip exchange suffixes (.NS, .BO) and legal suffixes (LTD., LIMITED, PVT. LTD.,
+    PRIVATE LIMITED, PLC, INC., CORP, etc.) and title-case all-caps strings while
+    preserving apostrophes and major Indian acronyms for clean unquoted search queries.
+    """
+    if not name:
+        return ""
+    n = re.sub(r"\.(NS|BO)\b", "", str(name), flags=re.IGNORECASE).strip()
+    n = re.sub(r"\s+", " ", n)
+    for _ in range(3):
+        n = re.sub(
+            r"[\s,\.]+\b(PRIVATE\s+LIMITED|PVT\.?\s+LTD\.?|LIMITED|LTD|PVT|PLC|LLC|LLP|CORP|CORPORATION|INC|HOLDINGS|HOLDING|CO)\b[\s,\.]*$",
+            "",
+            n,
+            flags=re.IGNORECASE,
+        ).strip()
+        n = re.sub(r"[\s,\.]+\bINDIA\b[\s,\.]*$", "", n, flags=re.IGNORECASE).strip()
+
+    words = n.split()
+    if not words:
+        return str(name).strip()
+
+    upper_base = " ".join(words).upper()
+    special_cases = {
+        "HERO MOTOCORP": "Hero MotoCorp",
+        "ULTRATECH CEMENT": "UltraTech Cement",
+        "HDFC BANK": "HDFC Bank",
+        "BHARTI AIRTEL": "Bharti Airtel",
+        "BAJAJ AUTO": "Bajaj Auto",
+        "UNITED BREWERIES": "United Breweries",
+        "MAHANAGAR GAS": "Mahanagar Gas",
+        "SHREE CEMENT": "Shree Cement",
+        "DIVI'S LABORATORIES": "Divi's Laboratories",
+        "DIVIS LABORATORIES": "Divi's Laboratories",
+        "TITAN COMPANY": "Titan Company",
+        "INTERGLOBE AVIATION": "InterGlobe Aviation",
+    }
+    if upper_base in special_cases:
+        return special_cases[upper_base]
+
+    acronyms = {"HDFC", "ICICI", "SBI", "TCS", "ITC", "MGL", "UBL", "L&T", "MRF", "CRISIL", "BSE", "NSE"}
+    formatted_words = []
+    for w in words:
+        w_up = w.upper()
+        if w_up in acronyms:
+            formatted_words.append(w_up)
+        elif w.isupper():
+            formatted_words.append(w.capitalize())
+        else:
+            formatted_words.append(w)
+    return " ".join(formatted_words)
+
+
 def _clean_editorial_text(text: str) -> str:
-    """Strip LaTeX formatting, dollar delimiters ($P/E$ -> P/E), and replace snake_case identifiers with clean English."""
-    import re
+    """Strip LaTeX commands & math delimiters ($P/E$ -> P/E, $71.22\\times$ -> 71.22x) and replace snake_case identifiers."""
     if not text:
         return text
-    # Strip paired LaTeX math delimiters ($P/E$ -> P/E, $...$ -> ...)
-    t = re.sub(r"\$([^$]+)\$", r"\1", text)
-    # Strip standalone or unclosed $ attached to common financial metrics (e.g. $P/E -> P/E)
-    t = re.sub(r"\$(P/E|PE|EPS|EBITDA|PAT|CAGR)\b", r"\1", t, flags=re.IGNORECASE)
-    # Strip any trailing or isolated $ around P/E
-    t = re.sub(r"\b(P/E|PE)\$", r"\1", t, flags=re.IGNORECASE)
-    # Replace escaped dollar \$ with bare $ (e.g. for currency amounts)
+    t = str(text)
+    # 1. Convert common LaTeX math commands into clean Unicode / ASCII before stripping $ delimiters
+    t = re.sub(r"\\times\b", "x", t)
+    t = re.sub(r"\\approx\b", "~", t)
+    t = re.sub(r"\\%", "%", t)
+    t = re.sub(r"\\(?:ge|geq)\b", ">=", t)
+    t = re.sub(r"\\(?:le|leq)\b", "<=", t)
+    t = re.sub(r"\\cdot\b", "·", t)
+    # 2. Strip paired LaTeX math delimiters ($P/E$ -> P/E, $71.22x$ -> 71.22x)
+    t = re.sub(r"\$([^$\n]+)\$", r"\1", t)
+    # 3. Strip standalone or unclosed $ attached to financial metrics or multiples/percentages
+    t = re.sub(r"\$(P/E|PE|EPS|EBITDA|PAT|CAGR|P/B|ROE|ROA|EV/EBITDA)\b", r"\1", t, flags=re.IGNORECASE)
+    t = re.sub(r"\$(~?\d+(?:\.\d+)?(?:x|%))", r"\1", t, flags=re.IGNORECASE)
+    t = re.sub(r"\b(P/E|PE|P/B)\$", r"\1", t, flags=re.IGNORECASE)
+    # Replace escaped dollar \$ with bare $
     t = t.replace(r"\$", "$")
+    # Remove any leftover stray backslashes before spaces or symbols from partial LaTeX
+    t = re.sub(r"\\([%&_])", r"\1", t)
 
     # Fix article before earnings-driven
     t = re.sub(r"\ba\s+(?:earnings_driven|earnings-driven)\b", "an earnings-driven", t, flags=re.IGNORECASE)
@@ -473,6 +542,13 @@ class SynthesizedQuirk(BaseModel):
             "cycle": "Cycle / Beta Divergence",
             "beta": "Cycle / Beta Divergence",
             "pair": "Cycle / Beta Divergence",
+            "macro / commodity & fx sensitivity": "Macro / Commodity & FX Sensitivity",
+            "macro": "Macro / Commodity & FX Sensitivity",
+            "commodity": "Macro / Commodity & FX Sensitivity",
+            "crude": "Macro / Commodity & FX Sensitivity",
+            "gold": "Macro / Commodity & FX Sensitivity",
+            "currency": "Macro / Commodity & FX Sensitivity",
+            "fx": "Macro / Commodity & FX Sensitivity",
         }
         for k, target in mapping.items():
             if k in v_norm:
@@ -565,22 +641,24 @@ Always preserve the exact 'date_or_period' from Stage 0 (e.g. Q1 FY24, Q4 FY23, 
 ═══════════════════════════════════════════
 DATE-ANCHORED & POLARITY-ALIGNED SEARCH HYGIENE
 ═══════════════════════════════════════════
-1. Every search_query MUST include 'India' AND the clean company name wrapped in double quotes (e.g. '"ITC Limited" India', '"Titan Company" India', '"HDFC Bank" India', '"Divis Laboratories" India').
+1. Every search_query MUST include 'India' AND the clean company name WITHOUT legal suffixes (no LTD., LIMITED, PVT. LTD.) and WITHOUT wrapping double quotes (e.g. 'ITC India', 'Titan Company India', 'HDFC Bank India', 'Divis Laboratories India').
 2. Match query sentiment STRICTLY to Stage 0 signal direction (POLARITY RULE):
    • Positive signals (Operating Leverage Expansion, Margin Expansion, Re-rating / Rally, Surge, Breakout, Buyback): query positive fundamental drivers (e.g. 'operating margin expansion', 'earnings growth drivers', 'capacity expansion'). NEVER query negative terms like 'margin pressure', 'selloff', or 'decline' for an expansion/re-rating signal.
    • Negative signals (Margin Compression Drag, Contraction, De-rating, Deceleration, Selloff / Drawdown): query negative drivers (e.g. 'margin pressure', 'earnings decline', 'headwinds').
-3. Every query MUST preserve the exact timeframe/fiscal period from Stage 0:
-   - Regime Shift (Rally): '"{Company}" India {Inflection Period} earnings growth drivers'
-   - Regime Shift (Underperformance): '"{Company}" India {Inflection Period} margin pressure headwinds'
-   - Pair Cycle Inflection: '"{Primary Company}" vs "{Secondary Company}" India {Period} market share'
-   - Benchmark Cycle Inflection: '"{Company}" India {Period} stock outperformance sector drivers'
-   - EPS Divergence: '"{Company}" India {Fiscal Period} exceptional item net profit results'
-   - Margin / Operating Leverage (Expansion): '"{Company}" India {Period} operating margin expansion EBITDA growth'
-   - Margin / PAT Contraction: '"{Company}" India {Period} operating margin contraction net profit decline'
-   - Share Dilution / Buyback: '"{Company}" India {Fiscal Period} {merger dilution|share buyback}'
-   - Price Surge: '"{Company}" India shares jump {Month} {Year}'
-   - Price Selloff: '"{Company}" India shares fall {Month} {Year}'
+3. Every query MUST preserve the exact timeframe/fiscal period from Stage 0 (unquoted):
+   - Regime Shift (Rally): '{Company} India {Inflection Period} earnings growth drivers'
+   - Regime Shift (Underperformance): '{Company} India {Inflection Period} margin pressure headwinds'
+   - Pair Cycle Inflection: '{Primary Company} vs {Secondary Company} India {Period} market share'
+   - Benchmark Cycle Inflection: '{Company} India {Period} stock outperformance sector drivers'
+   - Macro / Commodity & FX Sensitivity: '{Company} India {Period} commodity currency margin impact'
+   - EPS Divergence: '{Company} India {Fiscal Period} exceptional item net profit results'
+   - Margin / Operating Leverage (Expansion): '{Company} India {Period} operating margin expansion EBITDA growth'
+   - Margin / PAT Contraction: '{Company} India {Period} operating margin contraction net profit decline'
+   - Share Dilution / Buyback: '{Company} India {Fiscal Period} {merger dilution|share buyback}'
+   - Price Surge: '{Company} India shares jump {Month} {Year}'
+   - Price Selloff: '{Company} India shares fall {Month} {Year}'
 4. STRICTLY BANNED in search_query:
+   - Double quotes around entity names.
    - Robotic phrases: 'surge news catalyst', 'selloff news catalyst'.
    - Generic valuation terms: 'PE ratio', 'P/E ratio', 'fair value', 'valuation multiple', 'stock price', 'price target'.
    - Raw exchange tickers: ITC.NS, BAJAJ-AUTO.NS, HEROMOTOCO.NS, ^NSEI, .BO, etc.
@@ -597,10 +675,10 @@ Return a single JSON object matching the QuirkReport schema exactly:
   "quirks": [
     {
       "title": "...",
-      "category": "one of the six categories",
-      "data_observation": "Exact quantitative finding in clean English...",
+      "category": "one of the seven valid categories",
+      "data_observation": "Exact quantitative finding in clean English (no LaTeX or snake_case)...",
       "research_question": "One sentence question on why this occurred...",
-      "search_query": "6 to 12 words catalyst-anchored query with India and company name"
+      "search_query": "6 to 12 words clean unquoted query with India and company name"
     }
   ]
 }
@@ -686,7 +764,7 @@ def detect_quirks(
 # Stage 3: synthesize_context
 # ---------------------------------------------------------------------------
 
-STAGE3_SYSTEM_PROMPT = """
+STAGE3_SYSTEM_PROMPT = r"""
 You are an executive equity research director preparing an institutional Market Quirk & Context memo for an investment committee.
 You have been given:
 1. Company metadata and pre-computed auto_flags.
@@ -720,7 +798,7 @@ EDITORIAL POLISH & HIGH-IMPACT STANDARDS (CRITICAL)
 
 5. CLEAN ENGLISH ONLY (ZERO JARGON / ZERO LATEX):
    • STRICTLY PROHIBITED: Raw JSON / snake_case field names (e.g. ttm_pe_vs_median_pct, net_income_cr, q4_ttm_eps, eps_premium_over_price, cagr_10y_pct). Use natural financial terms (e.g. 'TTM P/E vs median', 'Net income', 'Q4 TTM EPS').
-   • STRICTLY PROHIBITED: LaTeX math delimiters around metrics (never wrap P/E in dollar signs). Write plain text P/E.
+   • STRICTLY PROHIBITED: LaTeX math delimiters ($...$) or LaTeX commands (\times, \approx, \%, \ge, \le) anywhere in text. Always write plain text: '71.22x', '~15%', '>=', 'P/E'.
 
 6. STRICT 3-TIER CONFIDENCE RUBRIC:
    • High: Retrieved snippet explicitly matches BOTH the target company AND exact fiscal period/event catalyst.

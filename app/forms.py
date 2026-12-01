@@ -3,10 +3,11 @@ import datetime
 from datetime import timedelta
 from .models import c_entry_model2, coffee_can_model, co_fin_model
 from . import ia_stock_index_info as ia_stat
+from .benchmarks import BENCHMARK_BY_ID, resolve_benchmark_id, get_grouped_benchmark_choices
 from crispy_forms.helper import FormHelper
 from crispy_forms.layout import Layout, Submit, Row, Column
 
-indices = ia_stat.indices
+indices = get_grouped_benchmark_choices()
 exchange = ia_stat.exchange
 stocks = ia_stat.stocks
 latest_date = datetime.date.today()
@@ -17,7 +18,14 @@ class ceform_scale(forms.ModelForm):
 
     sdate = forms.DateField(initial=sdate, label='Start Date', widget=forms.DateInput(attrs={'type': 'date'}))
     edate = forms.DateField(initial=edate, label='End Date', widget=forms.DateInput(attrs={'type': 'date'}))
-    benchmark = forms.ChoiceField(initial=ia_stat.def_index, label='Benchmark', choices=indices)
+    benchmark = forms.ChoiceField(initial="^NSEI", label='Benchmark', choices=indices)
+
+    def clean_benchmark(self):
+        raw_b = (self.cleaned_data.get('benchmark') or "^NSEI").strip()
+        resolved = resolve_benchmark_id(raw_b)
+        if resolved in BENCHMARK_BY_ID or resolved.startswith("SYNTH:") or resolved.startswith("^"):
+            return resolved
+        raise forms.ValidationError(f"Unsupported benchmark identifier: {raw_b}")
     stock_index = forms.CharField(
         initial="CRISIL.NS",
         label='Stock / Security (Search or Type Ticker)',
@@ -91,9 +99,16 @@ class coffee_can_form(forms.ModelForm):
 
     sdate = forms.DateField(initial=sdate,label='Start Date', widget=forms.DateInput(attrs={'type': 'date'}))
     edate = forms.DateField(initial=edate,label='End Date',widget=forms.DateInput(attrs={'type': 'date'}))
-    benchmark = forms.ChoiceField(initial= ia_stat.def_index,label='Benchmark', choices=indices)
+    benchmark = forms.ChoiceField(initial="^NSEI", label='Benchmark', choices=indices)
     ccan_port_file = forms.FileField(label="Upload Portfolio", help_text='Upload stock portfolio in excel template')
     yaxis_type = forms.ChoiceField(initial= ia_stat.def_yaxis, label='Y-axis Scale', choices=ia_stat.yaxis_type)
+
+    def clean_benchmark(self):
+        raw_b = (self.cleaned_data.get('benchmark') or "^NSEI").strip()
+        resolved = resolve_benchmark_id(raw_b)
+        if resolved in BENCHMARK_BY_ID or resolved.startswith("SYNTH:") or resolved.startswith("^"):
+            return resolved
+        raise forms.ValidationError(f"Unsupported benchmark identifier: {raw_b}")
 
     class Meta:
         model = coffee_can_model

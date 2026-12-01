@@ -24,9 +24,11 @@ debug = 0
 if debug :
     import ia_stock_index_info as ia_sinfo
     import bse_quarterly as bse_res
+    import benchmarks as ia_bench
 else:
     from . import ia_stock_index_info as ia_sinfo
     from . import bse_quarterly as bse_res
+    from . import benchmarks as ia_bench
 # import seaborn as sn
 # import matplotlib as plt
 # sklearn KMeans and TSNE are lazily imported inside ia_get_clusters() to optimize startup RAM
@@ -180,12 +182,15 @@ def ia_plot_port_prices(stock_list, sdate, edate, y_scale, port_df):
 
     pdiv4 = ia_go_graph(norm_reset_df, 1, 1, y_scale, "Relative performance across cycles")
 
+    ben_spec_port = ia_bench.get_benchmark_spec(stock_list[0]) if stock_list else None
+    ben_cat_port = (ben_spec_port or {}).get("category", "equity")
     if prices_df is not None and not prices_df.empty and prices_df.shape[1] >= 2 and cycles:
-        risk_metric_df = ia_calc_risk_metrics(prices_df[[prices_df.columns[0], prices_df.columns[1]]], cycles)
+        risk_metric_df = ia_calc_risk_metrics(prices_df[[prices_df.columns[0], prices_df.columns[1]]], cycles, benchmark_category=ben_cat_port)
     else:
         risk_metric_df = pd.DataFrame()
 
-    pdiv5 = ia_go_table(risk_metric_df, "s", "Relative performance & beta across cycles")
+    tbl_port_metric = "macro sensitivity" if ben_cat_port in ("commodity", "fx") else "beta"
+    pdiv5 = ia_go_table(risk_metric_df, "s", f"Relative performance & {tbl_port_metric} across cycles", benchmark_spec=ben_spec_port)
     pdiv6 = pdiv5
 
     if sdate != act_sdate:
@@ -231,7 +236,27 @@ def ia_plot_prices(stock_list, sdate, edate, y_scale, cycle_type="bull_bear"):
         prices_df = orig_prices_df
 
     norm_prices_df = ia_norm_price(prices_df)
-    cycles = ia_get_cycles_by_type(prices_df, cycle_type=cycle_type, bear_decline=Decline)
+
+    # Resolve benchmark catalog metadata (Equity Index vs Commodity / FX)
+    ben_id_resolved = ia_bench.resolve_benchmark_id(stock_list[0] if stock_list else "^NSEI")
+    bench_spec = ia_bench.get_benchmark_spec(ben_id_resolved)
+    bench_cat = bench_spec.get("category", "equity")
+
+    # Keep cycle windows anchored to equity market cycles even when benchmark is commodity/FX
+    cycle_anchor_df = prices_df
+    if bench_cat != "equity" and len(prices_df.columns) >= 2:
+        try:
+            nifty_s = ia_bench.fetch_and_align_benchmark("^NSEI", prices_df.index, act_sdate, act_edate)
+            if nifty_s is not None and not nifty_s.dropna().empty:
+                cycle_anchor_df = pd.DataFrame({"^NSEI": nifty_s}, index=prices_df.index).dropna()
+                if len(cycle_anchor_df) < 30:
+                    cycle_anchor_df = prices_df[[prices_df.columns[1]]]
+            else:
+                cycle_anchor_df = prices_df[[prices_df.columns[1]]]
+        except Exception:
+            cycle_anchor_df = prices_df[[prices_df.columns[1]]]
+
+    cycles = ia_get_cycles_by_type(cycle_anchor_df, cycle_type=cycle_type, bear_decline=Decline)
 
     prices_df = ia_populate_cycle(prices_df, cycles)
     norm_prices_df = ia_populate_cycle(norm_prices_df, cycles)
@@ -293,7 +318,16 @@ def ia_plot_prices(stock_list, sdate, edate, y_scale, cycle_type="bull_bear"):
     # Embedded comparison: Normalized (Base 100) Cumulative TTM EPS Trajectory & Relative Value
     plot_div_norm_eps = ia_go_norm_ttm_eps_chart(eps_df, stk_ticker, sdate=act_sdate, edate=act_edate, eps_df2=eps_df2, ticker_symbol2=stk_ticker2, norm_prices_df=norm_prices_df) if stk_ticker else ""
 
-    pdiv1 = ia_go_graph(prices_df[[prices_df.columns[0], prices_df.columns[-1]]], 1, "r", y_scale, "Benchmark index", pe_data=None) if len(prices_df.columns) >= 2 else "<div></div>"
+    bench_chart_title = f"{bench_spec['label']} ({bench_spec['unit']})"
+    pdiv1 = ia_go_graph(
+        prices_df[[prices_df.columns[0], prices_df.columns[-1]]],
+        1,
+        "r",
+        y_scale,
+        bench_chart_title,
+        pe_data=None,
+        benchmark_spec=bench_spec,
+    ) if len(prices_df.columns) >= 2 else "<div></div>"
     
     # Primary Stock Price individual chart with P/E corridor
     pdiv2 = ia_go_graph(prices_df[[prices_df.columns[1], prices_df.columns[-1]]], 1, "b", y_scale, f"Stock price ({short_name(stk_ticker)})", pe_data=pe_data) if len(prices_df.columns) >= 2 else "<div></div>"
@@ -316,7 +350,7 @@ def ia_plot_prices(stock_list, sdate, edate, y_scale, cycle_type="bull_bear"):
             'lower_pe': pe_data.get('lower_pe') if pe_data else None,
             'median_peg': pe_data.get('median_peg') if pe_data else None
         }
-    pdiv3 = ia_go_graph(norm_prices_df, 1, 0, y_scale, "Relative performance over the period", pe_data=pe_combo)
+    pdiv3 = ia_go_graph(norm_prices_df, 1, 0, y_scale, "Relative performance over the period", pe_data=pe_combo, benchmark_spec=bench_spec)
 
     norm_reset_df = ia_reset_returns(ia_norm_price(prices_df), cycles)
     norm_reset_df = ia_populate_cycle(norm_reset_df, cycles)
@@ -329,15 +363,26 @@ def ia_plot_prices(stock_list, sdate, edate, y_scale, cycle_type="bull_bear"):
         "monthly": "months",
     }
     c_period_name = cycle_title_map.get(cycle_type, "cycles")
-    pdiv4 = ia_go_graph(norm_reset_df, 1, 1, y_scale, f"Relative performance across {c_period_name}")
+    pdiv4 = ia_go_graph(norm_reset_df, 1, 1, y_scale, f"Relative performance across {c_period_name}", benchmark_spec=bench_spec)
 
     # Embedded comparison: Risk Metrics Table (Primary & Secondary vs Benchmark)
     eval_cols = [prices_df.columns[0], prices_df.columns[1]]
     if stk_ticker2 and len(prices_df.columns) >= 3 and prices_df.columns[2] != 'Phase':
         eval_cols.append(prices_df.columns[2])
-    risk_metric_df = ia_calc_risk_metrics(prices_df[eval_cols], cycles, cycle_type=cycle_type) if (prices_df is not None and not prices_df.empty and cycles) else pd.DataFrame()
+    risk_metric_df = ia_calc_risk_metrics(
+        prices_df[eval_cols],
+        cycles,
+        cycle_type=cycle_type,
+        benchmark_category=bench_cat,
+    ) if (prices_df is not None and not prices_df.empty and cycles) else pd.DataFrame()
 
-    pdiv5 = ia_go_table(risk_metric_df, "s", f"Relative performance & beta across {c_period_name}")
+    tbl_title_metric = "macro sensitivity" if bench_cat in ("commodity", "fx") else "beta"
+    pdiv5 = ia_go_table(
+        risk_metric_df,
+        "s",
+        f"Relative performance & {tbl_title_metric} across {c_period_name}",
+        benchmark_spec=bench_spec,
+    )
 
     try:
         orig_prices_df.to_csv('origprices.csv')
@@ -362,7 +407,7 @@ def ia_plot_prices(stock_list, sdate, edate, y_scale, cycle_type="bull_bear"):
     global _LAST_VOLUME_DF
     volume_df = _LAST_VOLUME_DF.reindex(prices_df.index).copy() if not _LAST_VOLUME_DF.empty else pd.DataFrame()
     from . import ia_volatility
-    ben_sym = stock_list[0] if stock_list else "^NSEI"
+    ben_sym = ben_id_resolved
     vol_analysis = ia_volatility.build_relative_volatility_analysis(
         prices_df=prices_df,
         volume_df=volume_df,
@@ -377,10 +422,12 @@ def ia_plot_prices(stock_list, sdate, edate, y_scale, cycle_type="bull_bear"):
 
     global _LAST_REPORT_DATA
     _LAST_REPORT_DATA = {
-        'benchmark': stock_list[0] if stock_list else None,
+        'benchmark': ben_id_resolved,
+        'benchmark_spec': bench_spec,
         'stk_ticker': stk_ticker,
         'stk_ticker2': stk_ticker2,
         'prices_df': prices_df,
+        'cycle_anchor_df': cycle_anchor_df,
         'volume_df': volume_df,
         'vol_analysis': vol_analysis,
         'plot_div_vol_shock': plot_div_vol_shock,
@@ -397,6 +444,141 @@ def ia_plot_prices(stock_list, sdate, edate, y_scale, cycle_type="bull_bear"):
     }
 
     return (pdiv4, pdiv5, tbl_div_eps, plot_div_eps_growth, plot_div_ttm_eps, pdiv3, pdiv2, pdiv1, msg, pdiv2_sec, plot_div_ttm_eps2, tbl_div_eps2, plot_div_norm_eps)
+
+
+def ia_build_pov_data_payload(y_scale="Log", cycle_type="bull_bear"):
+    """
+    Build the compact JSON payload for `window.__investAidePoVData`.
+    Exposes only already-aligned daily series used by Plotly plus the
+    `bull_bear_cycles` & `full_period_row` (does NOT precompute calendar,
+    financial year, quarterly, or monthly views on the server).
+    """
+    rep = _LAST_REPORT_DATA or {}
+    prices_df = rep.get('prices_df')
+    if prices_df is None or not isinstance(prices_df, pd.DataFrame) or prices_df.empty or prices_df.shape[1] < 2:
+        return None
+
+    mkt_col = prices_df.columns[0]
+    pri_col = prices_df.columns[1]
+    has_sec = bool(
+        rep.get('stk_ticker2')
+        and prices_df.shape[1] >= 3
+        and str(prices_df.columns[2]) != 'Phase'
+    )
+    sec_col = prices_df.columns[2] if has_sec else None
+
+    bench_spec = rep.get('benchmark_spec') or ia_bench.get_benchmark_spec(rep.get('benchmark') or str(mkt_col))
+    bench_cat = str(bench_spec.get('category', 'equity') or 'equity').lower()
+    bench_short = bench_spec.get('short_label') or short_name(mkt_col)
+    pri_short = short_name(pri_col)
+    sec_short = short_name(sec_col) if has_sec else None
+
+    if rep.get('cycle_type') == 'bull_bear':
+        bb_cycles = rep.get('cycles') or []
+        bb_rm_df = rep.get('risk_metric_df')
+    else:
+        anchor_df = rep.get('cycle_anchor_df')
+        bb_cycles = ia_get_cycles_by_type(anchor_df, cycle_type="bull_bear", bear_decline=0.25) if (anchor_df is not None and not anchor_df.empty) else []
+        eval_cols = [mkt_col, pri_col] + ([sec_col] if has_sec else [])
+        bb_rm_df = ia_calc_risk_metrics(
+            prices_df[eval_cols],
+            bb_cycles,
+            cycle_type="bull_bear",
+            benchmark_category=bench_cat,
+        ) if bb_cycles else pd.DataFrame()
+
+    def _f(v, decimals=4):
+        if v is None or pd.isna(v):
+            return None
+        try:
+            fv = float(v)
+            if not math.isfinite(fv):
+                return None
+            return round(fv, decimals)
+        except Exception:
+            return None
+
+    def _rm_row_to_dict(row):
+        sd = row.get('Start Date')
+        ed = row.get('End Date')
+        sd_str = sd.strftime("%Y-%m-%d") if hasattr(sd, 'strftime') else (str(sd) if pd.notna(sd) else None)
+        ed_str = ed.strftime("%Y-%m-%d") if hasattr(ed, 'strftime') else (str(ed) if pd.notna(ed) else None)
+
+        mkt_ret = None
+        pri_ret = None
+        pri_beta = None
+        sec_ret = None
+        sec_beta = None
+
+        for col in row.index:
+            cl = str(col).lower()
+            if cl == f"{str(bench_short).lower()} return" or cl in ("benchmark return", "market return"):
+                mkt_ret = _f(row[col], 1)
+            elif cl == f"{str(pri_short).lower()} return" or cl == "stock return":
+                pri_ret = _f(row[col], 1)
+            elif cl == "beta" or cl == "macro sensitivity (beta)" or cl == f"{str(pri_short).lower()} beta" or cl == f"{str(pri_short).lower()} macro sensitivity (beta)":
+                pri_beta = _f(row[col], 2)
+            elif has_sec and sec_short and cl == f"{str(sec_short).lower()} return":
+                sec_ret = _f(row[col], 1)
+            elif has_sec and sec_short and cl in (f"{str(sec_short).lower()} beta", f"{str(sec_short).lower()} macro sensitivity (beta)"):
+                sec_beta = _f(row[col], 2)
+
+        return {
+            "phase": str(row.get('Phase', '')),
+            "start_date": sd_str,
+            "end_date": ed_str,
+            "benchmark_return_pct": mkt_ret,
+            "primary_return_pct": pri_ret,
+            "primary_beta": pri_beta,
+            "secondary_return_pct": sec_ret,
+            "secondary_beta": sec_beta,
+        }
+
+    bull_bear_rows = []
+    full_period_row = None
+    if bb_rm_df is not None and isinstance(bb_rm_df, pd.DataFrame) and not bb_rm_df.empty:
+        for idx, row in bb_rm_df.iterrows():
+            rd = _rm_row_to_dict(row)
+            if rd["phase"].strip() == "Full Period":
+                full_period_row = rd
+            else:
+                if isinstance(idx, (int, np.integer)) and int(idx) < len(bb_cycles):
+                    c_tup = bb_cycles[int(idx)]
+                    rd["dir"] = str(c_tup[1])
+                    rd["start_idx"] = int(c_tup[2])
+                    rd["end_idx"] = int(min(len(prices_df.index) - 1, c_tup[3]))
+                bull_bear_rows.append(rd)
+
+    dates_list = [idx.strftime("%Y-%m-%d") for idx in prices_df.index]
+    bench_series = [_f(v, 4) for v in prices_df[mkt_col].tolist()]
+    pri_series = [_f(v, 4) for v in prices_df[pri_col].tolist()]
+    sec_series = [_f(v, 4) for v in prices_df[sec_col].tolist()] if has_sec else None
+
+    full_corr1 = bb_rm_df.attrs.get("full_corr1") if (bb_rm_df is not None and hasattr(bb_rm_df, "attrs")) else None
+    full_corr2 = bb_rm_df.attrs.get("full_corr2") if (bb_rm_df is not None and hasattr(bb_rm_df, "attrs")) else None
+
+    return {
+        "benchmark_id": str(bench_spec.get("id") or mkt_col),
+        "benchmark_short": bench_short,
+        "benchmark_label": bench_spec.get("label") or bench_short,
+        "benchmark_unit": bench_spec.get("unit") or "pts",
+        "benchmark_category": bench_cat,
+        "primary_ticker": rep.get('stk_ticker') or str(pri_col),
+        "primary_short": pri_short,
+        "secondary_ticker": rep.get('stk_ticker2') if has_sec else None,
+        "secondary_short": sec_short,
+        "has_secondary": has_sec,
+        "initial_yaxis": str(y_scale or "log").lower(),
+        "initial_cycle_type": str(cycle_type or rep.get('cycle_type') or "bull_bear"),
+        "full_corr1": _f(full_corr1, 3),
+        "full_corr2": _f(full_corr2, 3),
+        "dates": dates_list,
+        "benchmark_close": bench_series,
+        "primary_close": pri_series,
+        "secondary_close": sec_series,
+        "bull_bear_cycles": bull_bear_rows,
+        "full_period_row": full_period_row,
+    }
 
 def ia_go_volatility_shocks_chart():
     """Returns the cached Plotly HTML div for Relative Volatility & Volume Shock Detection."""
@@ -470,9 +652,13 @@ def ia_reset_returns(ip_df, cycles):
     return op_df
 
 
-def ia_calc_risk_metrics(prices_df, cycles, cycle_type="bull_bear"):
+def ia_calc_risk_metrics(prices_df, cycles, cycle_type="bull_bear", benchmark_category="equity"):
+    is_macro = str(benchmark_category or "equity").lower() in ("commodity", "fx")
+    beta_col_solo = "Macro Sensitivity (Beta)" if is_macro else "beta"
+    beta_col_suffix = " Macro Sensitivity (Beta)" if is_macro else " Beta"
+
     if prices_df is None or prices_df.empty or prices_df.shape[1] < 2 or not cycles or len(prices_df) == 0:
-        return pd.DataFrame(columns=["Phase", "Start Date", "End Date", "beta", "Stock Return", "Market Return"])
+        return pd.DataFrame(columns=["Phase", "Start Date", "End Date", beta_col_solo, "Stock Return", "Benchmark Return"])
 
     mkt_idx = prices_df.columns[0]
     stk_idx = prices_df.columns[1]
@@ -484,11 +670,22 @@ def ia_calc_risk_metrics(prices_df, cycles, cycle_type="bull_bear"):
     sname_stk2 = short_name(stk_idx2) if has_sec else None
 
     if has_sec:
-        cols = ["Phase", "Start Date", "End Date", sname_mkt + " Return", sname_stk + " Return", sname_stk + " Beta", sname_stk2 + " Return", sname_stk2 + " Beta"]
+        cols = [
+            "Phase", "Start Date", "End Date",
+            sname_mkt + " Return",
+            sname_stk + " Return", sname_stk + beta_col_suffix,
+            sname_stk2 + " Return", sname_stk2 + beta_col_suffix,
+        ]
     else:
-        cols = ["Phase", "Start Date", "End Date", "beta", sname_stk + " Return", sname_mkt + " Return"]
+        cols = ["Phase", "Start Date", "End Date", beta_col_solo, sname_stk + " Return", sname_mkt + " Return"]
 
     rm_df = pd.DataFrame(columns=cols, index=list(range(0, len(cycles) + 1)))
+    rm_df.attrs["benchmark_category"] = benchmark_category
+    rm_df.attrs["full_corr1"] = None
+    rm_df.attrs["full_corr2"] = None
+    rm_df.attrs["sname_mkt"] = sname_mkt
+    rm_df.attrs["sname_stk"] = sname_stk
+    rm_df.attrs["sname_stk2"] = sname_stk2
 
     for phase in range(0, len(cycles)):
         try:
@@ -509,13 +706,13 @@ def ia_calc_risk_metrics(prices_df, cycles, cycle_type="bull_bear"):
                 if not mini_df.empty and len(mini_df) > 1:
                     mini_ret_df = np.log(mini_df / mini_df.shift(1)).dropna()
                     cov_mtx = mini_ret_df.cov()
-                    if not cov_mtx.empty and cov_mtx.shape[0] > 1 and cov_mtx.iloc[0, 0] != 0:
+                    if not cov_mtx.empty and cov_mtx.shape[0] > 1 and cov_mtx.iloc[0, 0] > 1e-12:
                         if has_sec:
-                            rm_df.loc[phase, sname_stk + " Beta"] = np.round(cov_mtx.iloc[1, 0] / cov_mtx.iloc[0, 0], 2)
+                            rm_df.loc[phase, sname_stk + beta_col_suffix] = np.round(cov_mtx.iloc[1, 0] / cov_mtx.iloc[0, 0], 2)
                             if cov_mtx.shape[0] > 2:
-                                rm_df.loc[phase, sname_stk2 + " Beta"] = np.round(cov_mtx.iloc[2, 0] / cov_mtx.iloc[0, 0], 2)
+                                rm_df.loc[phase, sname_stk2 + beta_col_suffix] = np.round(cov_mtx.iloc[2, 0] / cov_mtx.iloc[0, 0], 2)
                         else:
-                            rm_df.loc[phase, "beta"] = np.round(cov_mtx.iloc[1, 0] / cov_mtx.iloc[0, 0], 2)
+                            rm_df.loc[phase, beta_col_solo] = np.round(cov_mtx.iloc[1, 0] / cov_mtx.iloc[0, 0], 2)
 
                 s_start = prices_df[stk_idx].iloc[sd_iloc]
                 s_end = prices_df[stk_idx].iloc[ed_iloc]
@@ -544,13 +741,23 @@ def ia_calc_risk_metrics(prices_df, cycles, cycle_type="bull_bear"):
             if not mini_df.empty and len(mini_df) > 1:
                 mini_ret_df = np.log(mini_df / mini_df.shift(1)).dropna()
                 cov_mtx = mini_ret_df.cov()
-                if not cov_mtx.empty and cov_mtx.shape[0] > 1 and cov_mtx.iloc[0, 0] != 0:
+                if not cov_mtx.empty and cov_mtx.shape[0] > 1 and cov_mtx.iloc[0, 0] > 1e-12:
                     if has_sec:
-                        rm_df.loc[len(cycles), sname_stk + " Beta"] = np.round(cov_mtx.iloc[1, 0] / cov_mtx.iloc[0, 0], 2)
+                        rm_df.loc[len(cycles), sname_stk + beta_col_suffix] = np.round(cov_mtx.iloc[1, 0] / cov_mtx.iloc[0, 0], 2)
                         if cov_mtx.shape[0] > 2:
-                            rm_df.loc[len(cycles), sname_stk2 + " Beta"] = np.round(cov_mtx.iloc[2, 0] / cov_mtx.iloc[0, 0], 2)
+                            rm_df.loc[len(cycles), sname_stk2 + beta_col_suffix] = np.round(cov_mtx.iloc[2, 0] / cov_mtx.iloc[0, 0], 2)
                     else:
-                        rm_df.loc[len(cycles), "beta"] = np.round(cov_mtx.iloc[1, 0] / cov_mtx.iloc[0, 0], 2)
+                        rm_df.loc[len(cycles), beta_col_solo] = np.round(cov_mtx.iloc[1, 0] / cov_mtx.iloc[0, 0], 2)
+                try:
+                    c1 = mini_ret_df.iloc[:, 1].corr(mini_ret_df.iloc[:, 0])
+                    if pd.notna(c1) and np.isfinite(c1):
+                        rm_df.attrs["full_corr1"] = round(float(c1), 3)
+                    if has_sec and mini_ret_df.shape[1] > 2:
+                        c2 = mini_ret_df.iloc[:, 2].corr(mini_ret_df.iloc[:, 0])
+                        if pd.notna(c2) and np.isfinite(c2):
+                            rm_df.attrs["full_corr2"] = round(float(c2), 3)
+                except Exception:
+                    pass
 
             s_start = prices_df[stk_idx].iloc[0]
             s_end = prices_df[stk_idx].iloc[-1]
@@ -797,9 +1004,88 @@ def ia_get_cycle_dates(prices_df, bear_decline):
 
 
 
+def _download_single_equity_series(ticker, sdate, edate):
+    """Download price and volume series for a single ticker via yfinance / pandas_datareader."""
+    temp_data = None
+    temp_vol = None
+    try:
+        downloaded = yf.download(ticker, start=sdate, end=edate, progress=False)
+        if downloaded is not None and not downloaded.empty:
+            if isinstance(downloaded.columns, pd.MultiIndex):
+                lvl0 = downloaded.columns.get_level_values(0)
+                if 'Adj Close' in lvl0:
+                    temp_data = downloaded.xs('Adj Close', axis=1, level=0)
+                elif 'Close' in lvl0:
+                    temp_data = downloaded.xs('Close', axis=1, level=0)
+                if 'Volume' in lvl0:
+                    temp_vol = downloaded.xs('Volume', axis=1, level=0)
+            else:
+                if 'Adj Close' in downloaded.columns:
+                    temp_data = downloaded['Adj Close']
+                elif 'Close' in downloaded.columns:
+                    temp_data = downloaded['Close']
+                if 'Volume' in downloaded.columns:
+                    temp_vol = downloaded['Volume']
+            if isinstance(temp_data, pd.DataFrame):
+                temp_data = temp_data.iloc[:, 0]
+            if isinstance(temp_vol, pd.DataFrame):
+                temp_vol = temp_vol.iloc[:, 0]
+    except Exception:
+        temp_data = None
+        temp_vol = None
+
+    if temp_data is None or temp_data.empty:
+        try:
+            t = yf.Ticker(ticker)
+            hist = t.history(start=sdate, end=edate)
+            if hist is not None and not hist.empty:
+                if isinstance(hist.columns, pd.MultiIndex):
+                    lvl0 = hist.columns.get_level_values(0)
+                    if 'Adj Close' in lvl0:
+                        temp_data = hist.xs('Adj Close', axis=1, level=0)
+                    elif 'Close' in lvl0:
+                        temp_data = hist.xs('Close', axis=1, level=0)
+                    if 'Volume' in lvl0:
+                        temp_vol = hist.xs('Volume', axis=1, level=0)
+                else:
+                    if 'Adj Close' in hist.columns:
+                        temp_data = hist['Adj Close']
+                    elif 'Close' in hist.columns:
+                        temp_data = hist['Close']
+                    if 'Volume' in hist.columns:
+                        temp_vol = hist['Volume']
+                if isinstance(temp_data, pd.DataFrame):
+                    temp_data = temp_data.iloc[:, 0]
+                if isinstance(temp_vol, pd.DataFrame):
+                    temp_vol = temp_vol.iloc[:, 0]
+        except Exception:
+            temp_data = None
+            temp_vol = None
+
+    if temp_data is None or temp_data.empty:
+        try:
+            reader_df = wb.DataReader(ticker, data_source="yahoo", start=sdate, end=edate)
+            if 'Adj Close' in reader_df.columns:
+                temp_data = reader_df['Adj Close']
+            elif 'Close' in reader_df.columns:
+                temp_data = reader_df['Close']
+            if 'Volume' in reader_df.columns:
+                temp_vol = reader_df['Volume']
+            if isinstance(temp_data, pd.DataFrame):
+                temp_data = temp_data.iloc[:, 0]
+            if isinstance(temp_vol, pd.DataFrame):
+                temp_vol = temp_vol.iloc[:, 0]
+        except Exception:
+            temp_data = None
+            temp_vol = None
+
+    return temp_data, temp_vol
+
+
 def ia_get_prices(stock_list, sdate, edate):
-    alias_map = {"NIFTY50": "^NSEI", "SENSEX": "^BSESN", "NIFTY 50": "^NSEI"}
-    ticker_list = [alias_map.get(t, t) for t in stock_list if t and str(t).upper() != "NA"]
+    cleaned_inputs = [str(t).strip() for t in stock_list if t and str(t).upper() != "NA"]
+    ticker_list = [ia_bench.resolve_benchmark_id(t) if i == 0 else t for i, t in enumerate(cleaned_inputs)]
+
     stk_price_df = pd.DataFrame()
     stk_volume_df = pd.DataFrame()
 
@@ -809,89 +1095,17 @@ def ia_get_prices(stock_list, sdate, edate):
     min_sdate = req_sdate
     max_edate = req_edate
 
-    for ticker in ticker_list:
+    first_is_bench = bool(ticker_list and ticker_list[0] in ia_bench.BENCHMARK_BY_ID)
+    bench_id = ticker_list[0] if first_is_bench else None
+    fetch_first = ticker_list[1:] if first_is_bench else ticker_list
+
+    # 1. Fetch NSE equity tickers first to establish NSE trading-day index
+    for ticker in fetch_first:
         if not ticker or str(ticker).upper() == "NA":
             continue
-        temp_data = None
-        temp_vol = None
-        # Try yfinance first
-        try:
-            downloaded = yf.download(ticker, start=sdate, end=edate, progress=False)
-            if downloaded is not None and not downloaded.empty:
-                if isinstance(downloaded.columns, pd.MultiIndex):
-                    lvl0 = downloaded.columns.get_level_values(0)
-                    if 'Adj Close' in lvl0:
-                        temp_data = downloaded.xs('Adj Close', axis=1, level=0)
-                    elif 'Close' in lvl0:
-                        temp_data = downloaded.xs('Close', axis=1, level=0)
-                    if 'Volume' in lvl0:
-                        temp_vol = downloaded.xs('Volume', axis=1, level=0)
-                else:
-                    if 'Adj Close' in downloaded.columns:
-                        temp_data = downloaded['Adj Close']
-                    elif 'Close' in downloaded.columns:
-                        temp_data = downloaded['Close']
-                    if 'Volume' in downloaded.columns:
-                        temp_vol = downloaded['Volume']
-                if isinstance(temp_data, pd.DataFrame):
-                    temp_data = temp_data.iloc[:, 0]
-                if isinstance(temp_vol, pd.DataFrame):
-                    temp_vol = temp_vol.iloc[:, 0]
-        except Exception:
-            temp_data = None
-            temp_vol = None
-
-        # Fallback to Ticker history
-        if temp_data is None or temp_data.empty:
-            try:
-                t = yf.Ticker(ticker)
-                hist = t.history(start=sdate, end=edate)
-                if hist is not None and not hist.empty:
-                    if isinstance(hist.columns, pd.MultiIndex):
-                        lvl0 = hist.columns.get_level_values(0)
-                        if 'Adj Close' in lvl0:
-                            temp_data = hist.xs('Adj Close', axis=1, level=0)
-                        elif 'Close' in lvl0:
-                            temp_data = hist.xs('Close', axis=1, level=0)
-                        if 'Volume' in lvl0:
-                            temp_vol = hist.xs('Volume', axis=1, level=0)
-                    else:
-                        if 'Adj Close' in hist.columns:
-                            temp_data = hist['Adj Close']
-                        elif 'Close' in hist.columns:
-                            temp_data = hist['Close']
-                        if 'Volume' in hist.columns:
-                            temp_vol = hist['Volume']
-                    if isinstance(temp_data, pd.DataFrame):
-                        temp_data = temp_data.iloc[:, 0]
-                    if isinstance(temp_vol, pd.DataFrame):
-                        temp_vol = temp_vol.iloc[:, 0]
-            except Exception:
-                temp_data = None
-                temp_vol = None
-
-        # Fallback to pandas_datareader DataReader
-        if temp_data is None or temp_data.empty:
-            try:
-                reader_df = wb.DataReader(ticker, data_source="yahoo", start=sdate, end=edate)
-                if 'Adj Close' in reader_df.columns:
-                    temp_data = reader_df['Adj Close']
-                elif 'Close' in reader_df.columns:
-                    temp_data = reader_df['Close']
-                if 'Volume' in reader_df.columns:
-                    temp_vol = reader_df['Volume']
-                if isinstance(temp_data, pd.DataFrame):
-                    temp_data = temp_data.iloc[:, 0]
-                if isinstance(temp_vol, pd.DataFrame):
-                    temp_vol = temp_vol.iloc[:, 0]
-            except Exception:
-                temp_data = None
-                temp_vol = None
-
+        temp_data, temp_vol = _download_single_equity_series(ticker, sdate, edate)
         if temp_data is not None and not temp_data.empty and len(temp_data) > 0:
-            if hasattr(temp_data.index, 'tz') and temp_data.index.tz is not None:
-                temp_data.index = temp_data.index.tz_localize(None)
-            temp_data.index = pd.to_datetime(temp_data.index).normalize()
+            temp_data = ia_bench.normalize_daily_series(temp_data)
             stk_price_df[ticker] = temp_data
 
             if temp_vol is not None and not temp_vol.empty and len(temp_vol) > 0:
@@ -915,6 +1129,57 @@ def ia_get_prices(stock_list, sdate, edate):
                 stk_price_df[ticker] = np.nan
             else:
                 stk_price_df[ticker] = pd.Series(dtype=float)
+
+    # 2. Align catalogued benchmark (Equity Index, Commodity, or FX Basket) strictly onto NSE dates
+    if bench_id:
+        valid_eq_cols = [c for c in stk_price_df.columns if stk_price_df[c].dropna().shape[0] > 0]
+        target_nse_index = None
+        if valid_eq_cols:
+            eq_firsts = [stk_price_df[c].first_valid_index() for c in valid_eq_cols]
+            eq_lasts = [stk_price_df[c].last_valid_index() for c in valid_eq_cols]
+            eq_s = max(eq_firsts)
+            eq_e = min(eq_lasts)
+            if req_sdate is not None:
+                eq_s = max(eq_s, req_sdate)
+            if req_edate is not None:
+                eq_e = min(eq_e, req_edate)
+            eq_slice = stk_price_df.loc[eq_s:eq_e].dropna(subset=valid_eq_cols)
+            if not eq_slice.empty:
+                target_nse_index = eq_slice.index
+
+        bench_series = ia_bench.fetch_and_align_benchmark(
+            bench_id,
+            target_nse_index=target_nse_index,
+            sdate=sdate,
+            edate=edate,
+        )
+        if bench_series is not None and not bench_series.dropna().empty:
+            valid_bench = bench_series.dropna()
+            try:
+                b_first = valid_bench.index[0]
+                b_last = valid_bench.index[-1]
+                if req_sdate is not None and b_first > req_sdate:
+                    missing_stocks[bench_id] = f"Data starts {b_first.strftime('%d-%m-%Y')}"
+                if req_edate is not None and b_last < req_edate:
+                    missing_stocks[bench_id] = f"Data ends {b_last.strftime('%d-%m-%Y')}"
+            except Exception:
+                pass
+
+            if target_nse_index is not None:
+                stk_price_df.insert(0, bench_id, bench_series.reindex(stk_price_df.index))
+            else:
+                stk_price_df[bench_id] = bench_series
+        else:
+            missing_stocks[bench_id] = "No data available"
+            if stk_price_df.shape[0] > 0:
+                stk_price_df.insert(0, bench_id, np.nan)
+            else:
+                stk_price_df[bench_id] = pd.Series(dtype=float)
+
+    # Preserve exact requested column order
+    ordered_cols = [c for c in ticker_list if c in stk_price_df.columns]
+    if ordered_cols:
+        stk_price_df = stk_price_df[ordered_cols]
 
     # Determine common overlapping date window across all valid tickers
     valid_cols = [c for c in stk_price_df.columns if stk_price_df[c].dropna().shape[0] > 0]
@@ -978,15 +1243,40 @@ def ia_populate_cycle(ip_df, cycles):
     return ip_df
 
 
-def ia_go_table(rm_df, size, title):
+def ia_go_table(rm_df, size, title, benchmark_spec=None):
     if rm_df is None or rm_df.empty:
         return f'<div style="padding: 2.5rem; text-align: center; color: #64748B; font-family: \'Plus Jakarta Sans\', sans-serif; font-size: 0.8125rem;"><i class="fas fa-table mb-2" style="font-size: 1.5rem; opacity: 0.5; display: block;"></i>{title} (No Data Available)</div>'
 
     cols = list(rm_df.columns)
     max_h = '460px' if size == 's' else ('650px' if size == 'm' else '500px')
 
+    bench_cat = (benchmark_spec or {}).get("category") or rm_df.attrs.get("benchmark_category", "equity")
+    full_corr1 = rm_df.attrs.get("full_corr1")
+    full_corr2 = rm_df.attrs.get("full_corr2")
+    corr_banner = ""
+    if str(bench_cat).lower() in ("commodity", "fx") and (full_corr1 is not None or full_corr2 is not None):
+        b_lbl = (benchmark_spec or {}).get("short_label") or rm_df.attrs.get("sname_mkt") or "Macro Benchmark"
+        s1_lbl = rm_df.attrs.get("sname_stk") or "Primary"
+        s2_lbl = rm_df.attrs.get("sname_stk2")
+        parts = []
+        if full_corr1 is not None:
+            parts.append(f"{s1_lbl} vs {b_lbl}: <strong style=\"color:#38BDF8;\">{full_corr1:+.2f}</strong>")
+        if full_corr2 is not None and s2_lbl:
+            parts.append(f"{s2_lbl} vs {b_lbl}: <strong style=\"color:#10B981;\">{full_corr2:+.2f}</strong>")
+        if parts:
+            corr_banner = (
+                '<div style="padding: 8px 14px; background: rgba(14, 140, 228, 0.12); '
+                'border-bottom: 1px solid rgba(56, 169, 246, 0.25); font-family: \'Plus Jakarta Sans\', sans-serif; '
+                'font-size: 0.78rem; color: #CBD5E1; display: flex; flex-wrap: wrap; gap: 14px; align-items: center;">'
+                '<span style="color:#38BDF8; font-weight:700; text-transform:uppercase; font-size:0.7rem; letter-spacing:0.05em;">'
+                'Full-Period Daily Return Correlation</span>'
+                f'<span>{" &nbsp;|&nbsp; ".join(parts)}</span>'
+                '</div>'
+            )
+
     html = [
         f'<div class="ia-grid-scroll-wrap" style="max-height: {max_h}; overflow-y: auto; overflow-x: auto; -webkit-overflow-scrolling: touch; border-radius: 8px; border: 1px solid rgba(30, 41, 59, 0.7); background: #0D131F;">',
+        corr_banner,
         '  <style>',
         '    .ia-grid-scroll-wrap::-webkit-scrollbar { width: 8px; height: 8px; }',
         '    .ia-grid-scroll-wrap::-webkit-scrollbar-track { background: #090D15; border-radius: 4px; }',
@@ -1025,7 +1315,7 @@ def ia_go_table(rm_df, size, title):
                     color = '#34D399' if val > 0 else ('#F43F5E' if val < 0 else '#F8FAFC')
                     disp = f"{val:.1f}"
                     style = f' style="color: {color};"'
-                elif col.lower() == 'beta':
+                elif 'beta' in col.lower():
                     disp = f"{val:.2f}"
                     style = ""
                 else:
@@ -3375,6 +3665,9 @@ def get_beta_port(port_df):
 def short_name(long_name):
     if long_name == "index" or long_name == "port":
         return long_name
+    resolved_bench = ia_bench.resolve_benchmark_id(str(long_name))
+    if resolved_bench in ia_bench.BENCHMARK_BY_ID:
+        return ia_bench.get_benchmark_short_label(resolved_bench)
     sym_clean = str(long_name).replace(".NS", "").replace(".BO", "").strip().upper()
     if sym_clean == "TCS":
         return "TATA CONSULTANCY"
@@ -3637,7 +3930,7 @@ def ia_go_treeplot(port_df, title):
     return (plot(fig, output_type='div', include_plotlyjs=False), plot(fig_corr, output_type='div', include_plotlyjs=False), plot(fig_scat, output_type='div', include_plotlyjs=False))
 
 
-def ia_go_graph(prices_df, mode, m2, y_scale, title, pe_data=None):
+def ia_go_graph(prices_df, mode, m2, y_scale, title, pe_data=None, benchmark_spec=None):
     if prices_df is None or prices_df.empty or len(prices_df.columns) == 0 or len(prices_df) == 0:
         fig = go.Figure()
         fig.update_layout(title=title + " (No Data Available)", paper_bgcolor="#0D131F", font=dict(color="#94A3B8"))
@@ -3756,7 +4049,8 @@ def ia_go_graph(prices_df, mode, m2, y_scale, title, pe_data=None):
                 distinct_bases.append(b)
         num_assets = max(1, len(distinct_bases))
 
-        # Relative performance across cycles: Blue for Market, Yellow for Primary, Green for Secondary
+        # Relative performance across cycles: Blue for Benchmark, Yellow for Primary, Green for Secondary
+        bench_disp_m1 = (benchmark_spec or {}).get("short_label") or (short_name(distinct_bases[0]) if distinct_bases else "Benchmark")
         for ctr, col in enumerate(asset_cols):
             asset_idx = ctr % num_assets
             base_col = col.rsplit(' ', 1)[0] if ' ' in str(col) else str(col)
@@ -3765,7 +4059,7 @@ def ia_go_graph(prices_df, mode, m2, y_scale, title, pe_data=None):
 
             if asset_idx == 0:
                 cur_color = COLOR_BENCHMARK
-                group_name = "Market Index"
+                group_name = f"Benchmark ({display_name})"
             elif asset_idx == 1:
                 cur_color = COLOR_STOCK
                 group_name = f"Stock ({display_name})" if num_assets > 2 else "Stock Price"
@@ -3798,7 +4092,7 @@ def ia_go_graph(prices_df, mode, m2, y_scale, title, pe_data=None):
                 hovertemplate="%{fullData.name}: %{y:.1f}<extra></extra>"
             ))
 
-        # Relative Value: Stock / Market Index ratio & Primary vs Secondary (disabled by default, enabled on click)
+        # Relative Value: Stock / Benchmark ratio & Primary vs Secondary (disabled by default, enabled on click)
         seen_rel_groups = set()
         for r_idx, col in enumerate(rel_cols):
             cycle_idx = col.rsplit(' ', 1)[1] if ' ' in str(col) else str(r_idx)
@@ -3819,14 +4113,14 @@ def ia_go_graph(prices_df, mode, m2, y_scale, title, pe_data=None):
                 elif s2_disp in str(col):
                     is_sec = True
                     r_color = COLOR_RELVAL2
-                    rel_label = f"Relative Value ({s2_disp} / Market)"
+                    rel_label = f"Relative Value ({s2_disp} / {bench_disp_m1})"
                     grp_name = f"RelVal {s2_disp}"
                 else:
                     r_color = COLOR_RELVAL
-                    rel_label = f"Relative Value ({s1_disp} / Market)"
+                    rel_label = f"Relative Value ({s1_disp} / {bench_disp_m1})"
                     grp_name = f"RelVal {s1_disp}"
             else:
-                rel_label = "Relative Value (Stock / Market)"
+                rel_label = f"Relative Value (Stock / {bench_disp_m1})"
                 grp_name = "Relative Value"
                 r_color = COLOR_RELVAL
 
@@ -3857,7 +4151,18 @@ def ia_go_graph(prices_df, mode, m2, y_scale, title, pe_data=None):
 
     elif m2 == "r":
         for col in price_cols:
-            display_name = short_name(col)
+            col_spec = benchmark_spec or ia_bench.get_benchmark_spec(col)
+            display_name = col_spec.get("short_label") or short_name(col)
+            unit = col_spec.get("unit", "pts")
+            if unit == "₹":
+                bench_hover = "%{fullData.name}: ₹%{y:,.2f}<extra></extra>"
+            elif str(unit).startswith("₹"):
+                bench_hover = "%{fullData.name}: ₹%{y:,.2f} (" + str(unit) + ")<extra></extra>"
+            elif "USD" in str(unit):
+                bench_hover = "%{fullData.name}: USD %{y:,.2f} (" + str(unit) + ")<extra></extra>"
+            else:
+                bench_hover = "%{fullData.name}: %{y:,.2f} " + str(unit) + "<extra></extra>"
+
             col_series = prices_df[col].dropna()
             if col_series.empty:
                 continue
@@ -3878,7 +4183,7 @@ def ia_go_graph(prices_df, mode, m2, y_scale, title, pe_data=None):
                     line=dict(width=marker_widths, color='#FFFFFF')
                 ),
                 name=display_name,
-                hovertemplate="%{fullData.name}: ₹%{y:,.2f}<extra></extra>"
+                hovertemplate=bench_hover
             ))
 
     elif m2 == "b":
@@ -3943,10 +4248,11 @@ def ia_go_graph(prices_df, mode, m2, y_scale, title, pe_data=None):
             ))
 
         if len(price_cols) >= 2:
+            bench_disp_m0 = (benchmark_spec or {}).get("short_label") or short_name(price_cols[0])
             rel_series1 = (prices_df[price_cols[1]] / prices_df[price_cols[0]].replace(0, np.nan)).dropna()
             if not rel_series1.empty:
                 sname1_disp = short_name(price_cols[1])
-                rel_title1 = f"Relative Value ({sname1_disp} / Market)" if len(price_cols) >= 3 else "Relative Value (Stock / Market)"
+                rel_title1 = f"Relative Value ({sname1_disp} / {bench_disp_m0})" if len(price_cols) >= 3 else f"Relative Value (Stock / {bench_disp_m0})"
                 n_pts = len(rel_series1)
                 marker_sizes = [0] * (n_pts - 1) + [8] if n_pts > 1 else [8]
                 marker_widths = [0] * (n_pts - 1) + [1.8] if n_pts > 1 else [1.8]
@@ -3968,10 +4274,11 @@ def ia_go_graph(prices_df, mode, m2, y_scale, title, pe_data=None):
                 ))
 
         if len(price_cols) >= 3:
+            bench_disp_m0 = (benchmark_spec or {}).get("short_label") or short_name(price_cols[0])
             rel_series2 = (prices_df[price_cols[2]] / prices_df[price_cols[0]].replace(0, np.nan)).dropna()
             if not rel_series2.empty:
                 sname2_disp = short_name(price_cols[2])
-                rel_title2 = f"Relative Value ({sname2_disp} / Market)"
+                rel_title2 = f"Relative Value ({sname2_disp} / {bench_disp_m0})"
                 n_pts = len(rel_series2)
                 marker_sizes = [0] * (n_pts - 1) + [8] if n_pts > 1 else [8]
                 marker_widths = [0] * (n_pts - 1) + [1.8] if n_pts > 1 else [1.8]
@@ -4339,6 +4646,13 @@ def ia_go_graph(prices_df, mode, m2, y_scale, title, pe_data=None):
             gridcolor="rgba(30, 41, 59, 0.7)",
             zerolinecolor="#1E293B"
         )
+        if m2 == "r" and benchmark_spec:
+            b_unit = benchmark_spec.get("unit", "pts")
+            b_label = benchmark_spec.get("short_label") or benchmark_spec.get("label") or "Level"
+            yaxis_cfg["title"] = dict(
+                text=f"{b_label} ({b_unit})",
+                font=dict(color="#94A3B8", size=11, family="Plus Jakarta Sans, sans-serif")
+            )
         if y_range is not None:
             yaxis_cfg["range"] = y_range
 

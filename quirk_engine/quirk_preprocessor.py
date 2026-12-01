@@ -220,6 +220,10 @@ def preprocess_investaide_json(
     if pair_rerate is not None:
         auto_flags["pair_rerate_spread"] = pair_rerate
 
+    benchmark_meta = raw.get("benchmark_meta") or {}
+    if benchmark_meta:
+        auto_flags["benchmark_meta"] = benchmark_meta
+
     # ------------------------------------------------------------------
     # 11. Deterministic Severity Ranker (Top 2-4 Scored Priority Quirks)
     # ------------------------------------------------------------------
@@ -228,6 +232,7 @@ def preprocess_investaide_json(
         primary_name=primary_name,
         secondary_name=secondary_name,
         auto_flags=auto_flags,
+        benchmark_meta=benchmark_meta,
     )
     auto_flags["priority_quirks"] = priority_quirks
 
@@ -787,19 +792,19 @@ def _strip_strings(obj: Any) -> Any:
 
 def _clean_company_name(name: str) -> str:
     """
-    Format clean company name for financial news matching:
+    Format clean company name for unquoted financial news search:
     - Strip exchange suffixes (.NS, .BO).
-    - Strip trailing legal/entity suffixes (LTD, LIMITED, PVT, CORP, INC, CO).
+    - Strip trailing legal/entity suffixes (LTD, LIMITED, PVT. LTD., PRIVATE LIMITED, PLC, CORP, INC, CO).
     - Strip trailing 'INDIA'.
-    - Preserve proper casing and acronyms (HDFC, CRISIL, UltraTech, Hero MotoCorp).
+    - Preserve proper casing, apostrophes, and acronyms (HDFC, CRISIL, UltraTech, Divi's Laboratories).
     """
     if not name:
         return ""
     n = re.sub(r"\.(NS|BO)\b", "", str(name), flags=re.IGNORECASE).strip()
     n = re.sub(r"\s+", " ", n)
-    for _ in range(2):
+    for _ in range(3):
         n = re.sub(
-            r"[\s,\.]+\b(LTD|LIMITED|PVT|CORP|CORPORATION|INC|HOLDINGS|HOLDING|CO)\b[\s,\.]*$",
+            r"[\s,\.]+\b(PRIVATE\s+LIMITED|PVT\.?\s+LTD\.?|LIMITED|LTD|PVT|PLC|LLC|LLP|CORP|CORPORATION|INC|HOLDINGS|HOLDING|CO)\b[\s,\.]*$",
             "",
             n,
             flags=re.IGNORECASE,
@@ -820,17 +825,23 @@ def _clean_company_name(name: str) -> str:
         "UNITED BREWERIES": "United Breweries",
         "MAHANAGAR GAS": "Mahanagar Gas",
         "SHREE CEMENT": "Shree Cement",
+        "DIVI'S LABORATORIES": "Divi's Laboratories",
+        "DIVIS LABORATORIES": "Divi's Laboratories",
+        "TITAN COMPANY": "Titan Company",
+        "INTERGLOBE AVIATION": "InterGlobe Aviation",
     }
     if upper_base in special_cases:
         return special_cases[upper_base]
 
-    acronyms = {"HDFC", "ICICI", "SBI", "TCS", "ITC", "MGL", "UBL", "L&T", "MRF", "CRISIL"}
+    acronyms = {"HDFC", "ICICI", "SBI", "TCS", "ITC", "MGL", "UBL", "L&T", "MRF", "CRISIL", "BSE", "NSE"}
     title_words = []
     for w in words:
         if w.upper() in acronyms:
             title_words.append(w.upper())
-        else:
+        elif w.isupper():
             title_words.append(w.capitalize())
+        else:
+            title_words.append(w)
     return " ".join(title_words)
 
 
@@ -1162,6 +1173,7 @@ def _build_priority_quirks(
     primary_name: str,
     secondary_name: str | None,
     auto_flags: dict,
+    benchmark_meta: dict | None = None,
 ) -> list[dict]:
     """
     Business-First Deterministic Severity Ranker (v1.3)
@@ -1576,6 +1588,46 @@ def _build_priority_quirks(
             "date_or_period": "Analysis Horizon",
             "raw_signal": s_rel,
         })
+
+    # 2d-macro. Macro / Commodity & FX Sensitivity (Score 83.0)
+    bmeta = benchmark_meta or auto_flags.get("benchmark_meta") or {}
+    b_cat = str(bmeta.get("category") or "").lower()
+    if b_cat in ("commodity", "fx"):
+        b_label = str(bmeta.get("short_label") or bmeta.get("label") or bmeta.get("id") or "Macro Benchmark")
+        b_corr = _safe_float(bmeta.get("return_correlation"))
+        b_corr_sec = _safe_float(bmeta.get("secondary_return_correlation"))
+        b_hret = _safe_float(bmeta.get("horizon_return_pct"))
+        b_beta = _safe_float(bmeta.get("macro_beta"))
+        max_abs_corr = max(abs(b_corr or 0.0), abs(b_corr_sec or 0.0))
+        if max_abs_corr >= 0.25 or (b_hret is not None and abs(b_hret) >= 25.0):
+            cname = _clean_company_name(primary_name)
+            b_low = (b_label + " " + str(bmeta.get("id") or "")).lower()
+            if "gold" in b_low:
+                macro_kw = "gold price tailwinds jewellery demand margin"
+            elif "crude" in b_low or "brent" in b_low or "oil" in b_low:
+                macro_kw = "crude oil price ATF fuel cost margin"
+            else:
+                macro_kw = "rupee FX currency revenue export margin"
+
+            corr_txt = f"daily return correlation {b_corr:+.2f}" if b_corr is not None else "macro co-movement"
+            beta_txt = f", macro beta {b_beta:+.2f}x" if b_beta is not None else ""
+            hret_txt = f"{b_hret:+.1f}%" if b_hret is not None else "significant"
+            candidates.append({
+                "title": f"{cname}: Sensitivity to {b_label} ({corr_txt})",
+                "category": "Macro / Commodity & FX Sensitivity",
+                "security": "primary",
+                "severity_tier": 2,
+                "score": 83.0,
+                "data_observation": (
+                    f"{b_label} moved {hret_txt} over the horizon with {cname} exhibiting {corr_txt}{beta_txt}."
+                ),
+                "research_question": (
+                    f"How did shifts in {b_label} transmit into {cname}'s operating margins, demand, or earnings trajectory?"
+                ),
+                "suggested_query": _make_search_query(cname, "", macro_kw),
+                "date_or_period": "Analysis Horizon",
+                "raw_signal": bmeta,
+            })
 
     # 2e. Deepest Drawdown (drawdown_pct <= -30% and trough_date >= '2020-01') — Score 76
     for sec in sec_keys:

@@ -492,25 +492,36 @@ def route_single_track_query(quirk: QuirkItem) -> Tuple[str, str]:
     """
     Single-track category router (replaces 4x Cartesian query fan-out).
     Routes each Stage-0/Stage-1 QuirkItem to exactly ONE matching search track
-    and emits 1 concise query (<= 14 words):
+    and emits 1 concise unquoted query (<= 14 words):
       - Valuation Re-rating       -> TRACK_VALUATION (valuation / broker track)
       - Margin / Exceptional Item -> TRACK_CORPORATE (quarterly earnings / EBITDA track)
       - EPS Inflection            -> TRACK_CORPORATE (quarterly earnings / EBITDA track)
       - Capital Allocation / Shock -> TRACK_CORPORATE (corporate filings / action track)
       - Cycle / Beta Divergence   -> TRACK_MACRO     (sector / market-share track)
+      - Macro / Commodity & FX    -> TRACK_MACRO     (commodity / FX sensitivity track)
     """
-    base_query = (getattr(quirk, "search_query", None) or getattr(quirk, "title", None) or "").strip()
+    base_query = (getattr(quirk, "search_query", None) or getattr(quirk, "title", None) or "").strip().replace('"', "")
     category = (getattr(quirk, "category", "") or "").strip()
     cat_low = category.lower()
+    q_low = base_query.lower()
 
     clean_words = [
         w for w in base_query.split()
         if not w.endswith(".NS") and not w.endswith(".BO") and not w.startswith("^")
     ]
-    clean_base = " ".join(clean_words) if clean_words else base_query
     existing_low = {w.strip('",.:;()').lower() for w in clean_words}
 
-    if "valuation" in cat_low:
+    if "macro" in cat_low or "commodity" in cat_low or "fx" in cat_low:
+        track = TRACK_MACRO
+        if "gold" in q_low:
+            extras = ["gold", "jewellery", "demand", "margin"]
+        elif any(k in q_low for k in ["crude", "brent", "oil", "aviation"]):
+            extras = ["crude", "fuel", "margin"]
+        elif any(k in q_low for k in ["rupee", "fx", "currency", "dollar", "inr"]):
+            extras = ["rupee", "currency", "margin"]
+        else:
+            extras = ["macro", "commodity", "margin"]
+    elif "valuation" in cat_low:
         track = TRACK_VALUATION
         extras = ["broker", "target"]
     elif "cycle" in cat_low or "beta" in cat_low:

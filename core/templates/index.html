@@ -348,7 +348,8 @@
     .ia-stmt-tbl th,
     .ia-stmt-tbl td,
     #cq-ledger-table th,
-    #cq-ledger-table td {
+    #cq-ledger-table td,
+    #cq-ledger-table span {
       position: static !important;
       box-shadow: none !important;
       min-width: 0 !important;
@@ -356,6 +357,16 @@
       word-break: break-word !important;
       overflow-wrap: anywhere !important;
     }
+    #cq-ledger-table th:nth-child(1),
+    #cq-ledger-table td:nth-child(1) { width: 11% !important; }
+    #cq-ledger-table th:nth-child(2),
+    #cq-ledger-table td:nth-child(2) { width: 18% !important; }
+    #cq-ledger-table th:nth-child(3),
+    #cq-ledger-table td:nth-child(3) { width: 26% !important; }
+    #cq-ledger-table th:nth-child(4),
+    #cq-ledger-table td:nth-child(4) { width: 35% !important; }
+    #cq-ledger-table th:nth-child(5),
+    #cq-ledger-table td:nth-child(5) { width: 10% !important; }
     #cq-ledger-table p,
     #cq-ledger-table a,
     #cq-ledger-table .cq-source-pill {
@@ -517,10 +528,16 @@
             <div class="col-lg-2 col-md-4 mb-3">
               {{ bsp_sel_form.edate|as_crispy_field }}
             </div>
-            <div class="col-lg-2 col-md-4 mb-3">
+            <div class="col-lg-2 col-md-4 mb-3" id="ia-pov-scale-wrap">
+              <div class="ia-instant-view-pill" style="display: flex; justify-content: flex-end; margin-bottom: -18px; position: relative; z-index: 2; pointer-events: none;">
+                <span class="badge ia-instant-pov-badge" style="background: rgba(56, 189, 248, 0.14); color: #38BDF8; border: 1px solid rgba(56, 189, 248, 0.35); font-size: 0.62rem; font-weight: 700; padding: 2px 6px; border-radius: 4px; pointer-events: auto;" title="Switches Linear / Log scale instantaneously without reloading data">⚡ Instant View</span>
+              </div>
               {{ bsp_sel_form.yaxis_type|as_crispy_field }}
             </div>
-            <div class="col-lg-3 col-md-6 mb-3">
+            <div class="col-lg-3 col-md-6 mb-3" id="ia-pov-cycle-wrap">
+              <div class="ia-instant-view-pill" style="display: flex; justify-content: flex-end; margin-bottom: -18px; position: relative; z-index: 2; pointer-events: none;">
+                <span class="badge ia-instant-pov-badge" style="background: rgba(56, 189, 248, 0.14); color: #38BDF8; border: 1px solid rgba(56, 189, 248, 0.35); font-size: 0.62rem; font-weight: 700; padding: 2px 6px; border-radius: 4px; pointer-events: auto;" title="Slices cycles and recalculates OLS Beta instantaneously on the client">⚡ Instant View</span>
+              </div>
               {{ bsp_sel_form.cycle_type|as_crispy_field }}
             </div>
             <div class="col-lg-3 col-md-6 mb-3">
@@ -574,7 +591,7 @@
   <div class="pdf-params-card">
     <div class="pdf-params-title">MODEL CONFIGURATION &amp; PARAMETERS</div>
     <div class="pdf-params-grid">
-      <div class="pdf-param-item"><span>Benchmark Index:</span> <strong id="pdf-param-bench">NIFTY50</strong></div>
+      <div class="pdf-param-item"><span>Benchmark:</span> <strong id="pdf-param-bench">{{ benchmark_label|default:"NIFTY 50" }}</strong></div>
       <div class="pdf-param-item"><span>Primary Security:</span> <strong id="pdf-param-primary">-</strong></div>
       <div class="pdf-param-item"><span>Secondary Security:</span> <strong id="pdf-param-sec">NA</strong></div>
       <div class="pdf-param-item"><span>Y-Axis Scale:</span> <strong id="pdf-param-scale">Log</strong></div>
@@ -730,7 +747,7 @@
 
     <!-- Normalized Movement (Rebased to 100) -->
     <div class="col-lg-12">
-      <div class="card">
+      <div class="card" id="ia-normalized-movement-card">
         <div class="card-header d-flex justify-content-between align-items-center flex-wrap" style="gap: 10px;">
           <h4 style="font-size: 0.9375rem; font-weight: 700; color: #F8FAFC; margin-bottom: 0;">
             Normalized Movement (Rebased to 100)
@@ -766,7 +783,7 @@
       <div class="card" id="ia-benchmark-stock-card">
         <div class="card-header d-flex justify-content-between align-items-center flex-wrap" style="gap: 10px;">
           <h4 style="font-size: 0.9375rem; font-weight: 700; color: #F8FAFC; margin-bottom: 0;">
-            Benchmark Market Index Movement
+            {% if benchmark_label %}{{ benchmark_label }} ({{ benchmark_unit|default:"pts" }}){% else %}Benchmark Movement{% endif %}
           </h4>
           <div class="d-flex align-items-center" style="gap: 8px;">
             <label class="d-flex align-items-center mb-0 quirk-overlay-wrap" style="font-size: 0.72rem; color: #38BDF8; cursor: pointer; font-weight: 600;" title="Overlay Captain Quirk catalysts & regime shifts onto benchmark chart">
@@ -785,13 +802,13 @@
 
     <!-- Comparative Performance & Beta Dynamics -->
     <div class="col-lg-12">
-      <div class="card">
-        <div class="card-header">
-          <h4 style="font-size: 0.9375rem; font-weight: 700; color: #F8FAFC; margin-bottom: 0;">
-            Comparative Performance &amp; Beta Dynamics
+      <div class="card" id="ia-cycle-reset-card">
+        <div class="card-header d-flex justify-content-between align-items-center flex-wrap" style="gap: 10px;">
+          <h4 id="ia-cycle-reset-title" style="font-size: 0.9375rem; font-weight: 700; color: #F8FAFC; margin-bottom: 0;">
+            {% if benchmark_category == 'commodity' or benchmark_category == 'fx' %}Comparative Performance &amp; Macro Sensitivity{% else %}Comparative Performance &amp; Beta Dynamics{% endif %}
           </h4>
         </div>
-        <div class="card-body p-0">
+        <div class="card-body p-0" id="ia-cycle-reset-container">
           {% autoescape off %}
           {{ plot_div_reset }}
           {% endautoescape %}
@@ -825,13 +842,13 @@
 <div class="ia-tab-pane" data-pane="tables" style="display: none;">
   <div class="row">
     <div class="col-lg-12">
-      <div class="card">
-        <div class="card-header">
+      <div class="card" id="ia-regression-table-card">
+        <div class="card-header d-flex justify-content-between align-items-center flex-wrap" style="gap: 10px;">
           <h4 style="font-size: 0.9375rem; font-weight: 700; color: #F8FAFC; margin-bottom: 0;">
             Regression &amp; Statistical Beta Table
           </h4>
         </div>
-        <div class="card-body p-0">
+        <div class="card-body p-0" id="ia-regression-table-container">
           {% autoescape off %}
           {{ tbl_div_reset_beta }}
           {% endautoescape %}
@@ -1036,6 +1053,20 @@
 {% if ai_context_json %}
 <script id="investaide-ai-context-data" type="application/json">
 {{ ai_context_json|safe }}
+</script>
+{% endif %}
+
+<!-- Embedded PoV Aligned Daily Series Payload -->
+{% if pov_data_json %}
+<script id="investaide-pov-data" type="application/json">
+{{ pov_data_json|safe }}
+</script>
+<script>
+try {
+  window.__investAidePoVData = JSON.parse(document.getElementById('investaide-pov-data').textContent);
+} catch (e) {
+  window.__investAidePoVData = null;
+}
 </script>
 {% endif %}
 
@@ -1321,7 +1352,10 @@ function iaExportAnalysisPDF() {
     let secondaryTicker = (selSecStockEl ? (selSecStockEl.value || selSecStockEl.getAttribute('value') || '') : '').trim();
 
     const selBenEl = document.getElementById('id_benchmark');
-    let benchmark = (selBenEl ? (selBenEl.value || 'NIFTY50') : 'NIFTY50').trim();
+    let benchmark = (selBenEl ? (selBenEl.value || '^NSEI') : '^NSEI').trim();
+    if (selBenEl && selBenEl.selectedOptions && selBenEl.selectedOptions.length > 0) {
+      benchmark = (selBenEl.selectedOptions[0].text || benchmark).trim();
+    }
 
     const sdate = (document.getElementById('id_sdate') ? document.getElementById('id_sdate').value : '').trim();
     const edate = (document.getElementById('id_edate') ? document.getElementById('id_edate').value : '').trim();

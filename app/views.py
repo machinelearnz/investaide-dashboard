@@ -144,6 +144,7 @@ def index(request):
     si2_name = ""
     has_secondary = False
     ai_context_json = ""
+    pov_data_json = ""
 
     form = ceform_scale(request.POST or None)
     message = "Please Enter field details"
@@ -174,8 +175,11 @@ def index(request):
         }
         cycle_name = cycle_label_map.get(cycle_type, "market cycles")
         
-        # Safe resolution of company names
-        ben_name = ia_sinfo.stock_name_code_map.get(ben, [None, None, ben])[2]
+        # Safe resolution of benchmark and company names
+        from .benchmarks import get_benchmark_spec, resolve_benchmark_id
+        ben = resolve_benchmark_id(ben)
+        bench_spec = get_benchmark_spec(ben)
+        ben_name = bench_spec["label"]
         si_name = ia_sinfo.stock_name_code_map.get(si, [None, None, None])[2]
         if not si_name:
             try:
@@ -259,6 +263,17 @@ def index(request):
             print(f"Warning: Failed to generate AI analysis payload: {e}")
             ai_context_json = ""
 
+        # Serialize aligned daily price series + bull/bear cycles for instant client-side PoV switching
+        try:
+            pov_data_dict = ia_stockcharts.ia_build_pov_data_payload(
+                y_scale=yaxis_type,
+                cycle_type=cycle_type,
+            )
+            pov_data_json = json.dumps(pov_data_dict) if pov_data_dict else ""
+        except Exception as e:
+            print(f"Warning: Failed to generate PoV payload: {e}")
+            pov_data_json = ""
+
     else:
         print("%%%%", "Here3")
         print("invalid")
@@ -284,6 +299,9 @@ def index(request):
         'has_secondary': has_secondary,
         'primary_name': si_name if 'si_name' in locals() else "",
         'secondary_name': si2_name,
+        'benchmark_label': bench_spec["label"] if 'bench_spec' in locals() else "NIFTY 50",
+        'benchmark_unit': bench_spec["unit"] if 'bench_spec' in locals() else "pts",
+        'benchmark_category': bench_spec["category"] if 'bench_spec' in locals() else "equity",
         'plot_div_stock2': plot_div_stock2,
         'plot_div_ttm_eps2': plot_div_ttm_eps2,
         'tbl_div_eps2': tbl_div_eps2,
@@ -292,6 +310,7 @@ def index(request):
         'plot_div_financial_trends2': plot_div_financial_trends2,
         'plot_div_vol_shock': plot_div_vol_shock,
         'ai_context_json': ai_context_json,
+        'pov_data_json': pov_data_json,
     }
     context['segment'] = 'index'
     print("%%%%", "Here4")
@@ -336,8 +355,10 @@ def ccan(request):
         ccan_port_df = ccan_port_df[ccan_port_df['company'].notna()]
         print(ccan_port_df)
 
+        from .benchmarks import get_benchmark_label, resolve_benchmark_id
+        ben = resolve_benchmark_id(ben)
         form.save()
-        message = "Compare : Portfolio vs. " + ia_sinfo.stock_name_code_map[ben][2] +" across market cycles"
+        message = "Compare : Portfolio vs. " + get_benchmark_label(ben) + " across market cycles"
 
         plot_div_reset, tbl_div_reset_beta, tbl_div_fin, plot_div_norm,plot_div_stock, plot_div_ben, plot_div_scat, msg2, msg_list = ia_stockcharts.ia_plot_port_prices([ben], sdate,edate,yaxis_type,ccan_port_df)
         #plot_div1, plot_div2, plot_div3, plot_div4,plot_div5, plot_div6 = ia_stockcharts.ia_plot_prices([ben, si], sdate,edate,yaxis_type)

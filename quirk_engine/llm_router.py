@@ -18,13 +18,29 @@ import time
 from typing import Any, Dict, List, Optional, Type
 from pydantic import BaseModel
 
-# Prevent LiteLLM from attempting network requests to fetch price maps during startup
-os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"
+# LiteLLM is lazy-loaded inside _get_litellm() so Django URL/worker startup
+# never pays the synchronous litellm import cost or triggers network telemetry.
+os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
+os.environ.setdefault("LITELLM_LOG", "ERROR")
+os.environ.setdefault("OTEL_SDK_DISABLED", "true")
 
-import litellm
-litellm.suppress_debug_info = True
-litellm.drop_params = True
-from litellm import ModelResponse
+_LITELLM_MOD = None
+
+
+def _get_litellm():
+    """Lazily import and configure litellm on first actual LLM invocation."""
+    global _LITELLM_MOD
+    if _LITELLM_MOD is None:
+        os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
+        os.environ.setdefault("LITELLM_LOG", "ERROR")
+        os.environ.setdefault("OTEL_SDK_DISABLED", "true")
+        import litellm
+
+        litellm.suppress_debug_info = True
+        litellm.drop_params = True
+        litellm.telemetry = False
+        _LITELLM_MOD = litellm
+    return _LITELLM_MOD
 
 logger = logging.getLogger(__name__)
 
@@ -147,7 +163,7 @@ def _build_api_key_kwargs(model: str, api_key: str) -> dict[str, Any]:
     return {}
 
 
-def _extract_json_from_response(response: ModelResponse) -> str:
+def _extract_json_from_response(response: Any) -> str:
     choice = response.choices[0]
     content = choice.message.content or ""
     content = content.strip()
@@ -236,8 +252,9 @@ def analyse_document(
             if fallback not in models_to_try:
                 models_to_try.append(fallback)
 
-    response: ModelResponse | None = None
+    response: Any = None
     last_error: Exception | None = None
+    litellm_mod = _get_litellm()
 
     for candidate_model in models_to_try:
         api_key_kwargs = _build_api_key_kwargs(candidate_model, effective_api_key)
@@ -260,9 +277,9 @@ def analyse_document(
             if reasoning_effort is not None:
                 call_kwargs["reasoning_effort"] = reasoning_effort
 
-            response = litellm.completion(**call_kwargs)
+            response = litellm_mod.completion(**call_kwargs)
             break
-        except litellm.AuthenticationError as exc:
+        except litellm_mod.AuthenticationError as exc:
             raise LLMRoutingError(
                 f"Call '{call_tag}' failed: Authentication failed for {candidate_model}. ({exc})",
                 status_code=401,

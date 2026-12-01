@@ -54,8 +54,11 @@ def compute_security_volatility(price_series, benchmark_price_series, volume_ser
     vol_20d_sma5_stock = vol_20d_stock.rolling(window=5, min_periods=1).mean()
     vol_20d_sma5_bench = vol_20d_bench.rolling(window=5, min_periods=1).mean()
 
-    # 3. Relative Volatility Ratio
-    rel_vol_ratio = (vol_20d_sma5_stock / vol_20d_sma5_bench).replace([np.inf, -np.inf], np.nan)
+    # 3. Relative Volatility Ratio (with zero/near-zero denominator guardrail)
+    rel_vol_ratio = pd.Series(
+        np.where(vol_20d_sma5_bench > 1e-8, vol_20d_sma5_stock / vol_20d_sma5_bench, np.nan),
+        index=vol_20d_sma5_stock.index,
+    ).replace([np.inf, -np.inf], np.nan)
     valid_ratios = rel_vol_ratio.dropna()
 
     median_vol_ratio = float(valid_ratios.median()) if not valid_ratios.empty else 1.0

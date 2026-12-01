@@ -23,9 +23,17 @@
   function cleanEditorialUiText(str) {
     if (!str) return '';
     return String(str)
-      .replace(/\$([^$]+)\$/g, '$1')
-      .replace(/\$(P\/E|PE|EPS|EBITDA|PAT|CAGR)\b/gi, '$1')
-      .replace(/\b(P\/E|PE)\$/gi, '$1');
+      .replace(/\\times\b/g, 'x')
+      .replace(/\\approx\b/g, '~')
+      .replace(/\\%/g, '%')
+      .replace(/\\(?:ge|geq)\b/g, '>=')
+      .replace(/\\(?:le|leq)\b/g, '<=')
+      .replace(/\\cdot\b/g, '·')
+      .replace(/\$([^$\n]+)\$/g, '$1')
+      .replace(/\$(P\/E|PE|EPS|EBITDA|PAT|CAGR|P\/B|ROE|ROA|EV\/EBITDA)\b/gi, '$1')
+      .replace(/\$(~?\d+(?:\.\d+)?(?:x|%))/gi, '$1')
+      .replace(/\b(P\/E|PE|P\/B)\$/gi, '$1')
+      .replace(/\\\$/g, '$');
   }
 
   function getPrimaryTicker(contextOverride) {
@@ -401,6 +409,7 @@
   function getCategoryBadgeClass(category) {
     if (!category) return 'cq-badge-rerating';
     const c = category.toLowerCase();
+    if (c.includes('macro') || c.includes('commodity') || c.includes('fx')) return 'cq-badge-macro';
     if (c.includes('shock') || c.includes('event')) return 'cq-badge-shock';
     if (c.includes('turnaround') || c.includes('operational')) return 'cq-badge-operational';
     if (c.includes('capital') || c.includes('dilution')) return 'cq-badge-capital';
@@ -615,12 +624,12 @@
 
         tr.innerHTML = `
           <!-- Col 1: ID / Period -->
-          <td style="padding: 12px 14px; vertical-align: top; border-bottom: 1px solid rgba(255, 255, 255, 0.06); white-space: nowrap; min-width: 115px; width: 115px;">
+          <td style="padding: 12px 12px; vertical-align: top; border-bottom: 1px solid rgba(255, 255, 255, 0.06);">
             <div class="d-flex flex-column" style="gap: 5px;">
               <span class="badge" style="background: rgba(56, 189, 248, 0.15); color: #38BDF8; font-family: 'JetBrains Mono', monospace; font-size: 0.72rem; font-weight: 700; border: 1px solid rgba(56, 189, 248, 0.3); padding: 3px 6px; width: fit-content;">
                 ${eventId}
               </span>
-              ${compactDate ? `<span style="color: #94A3B8; font-size: 0.72rem; font-family: 'JetBrains Mono', monospace; white-space: nowrap;">📅 ${compactDate}</span>` : ''}
+              ${compactDate ? `<span style="color: #94A3B8; font-size: 0.72rem; font-family: 'JetBrains Mono', monospace;">📅 ${compactDate}</span>` : ''}
             </div>
           </td>
 
@@ -859,9 +868,10 @@
           const traceId = 'cq-chat-trace-' + Date.now() + '-' + paneId;
           const path = debugTrace.resolution_path || 'context_json_only';
           const queries = (debugTrace.search_queries || debugTrace.anchored_queries || []).map(q => `<div style="color:#94A3B8; font-size:0.68rem; margin-top:2px;">↳ ${q}</div>`).join('');
-          const tav = (debugTrace.search_diagnostics || {}).tavily_count || 0;
-          const exa = (debugTrace.search_diagnostics || {}).exa_count || 0;
-          const errs = ((debugTrace.search_diagnostics || {}).errors || []).slice(0, 2).join('; ');
+          const diagObj = debugTrace.query_diagnostics || debugTrace.search_diagnostics || {};
+          const tav = diagObj.tavily_count || 0;
+          const exa = diagObj.exa_count || 0;
+          const errs = (diagObj.errors || []).slice(0, 2).join('; ');
           const latSearch = (debugTrace.stage_latencies_ms || {}).search_ms || 0;
           const latSynth = (debugTrace.stage_latencies_ms || {}).synthesis_ms || 0;
           debugHtml = `

@@ -25,23 +25,21 @@ from django.http import JsonResponse, HttpRequest
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
-from quirk_engine.quirk_agent import (
-    MarketContextMemo,
-    QuirkReport,
-    SourceCitation,
-    detect_quirks,
-    synthesize_context,
-)
-from quirk_engine.quirk_preprocessor import preprocess_investaide_json
-from quirk_engine.tavily_search import (
-    search_quirks,
-    search_queries,
-    search_single_query,
-    EXCLUDE_DOMAINS,
-    TAVILY_ENGINE,
-    EXA_ENGINE,
-)
-from quirk_engine.llm_router import analyse_document, REQUEST_TIMEOUT, _build_api_key_kwargs
+# Lazy-loaded proxies preserve @patch targets (and AsyncMock detection on search_quirks)
+# while ensuring quirk_engine / litellm are never imported during Django startup or GET /.
+def detect_quirks(*args, **kwargs):
+    from quirk_engine.quirk_agent import detect_quirks as _real_detect_quirks
+    return _real_detect_quirks(*args, **kwargs)
+
+
+async def search_quirks(*args, **kwargs):
+    from quirk_engine.tavily_search import search_quirks as _real_search_quirks
+    return await _real_search_quirks(*args, **kwargs)
+
+
+def synthesize_context(*args, **kwargs):
+    from quirk_engine.quirk_agent import synthesize_context as _real_synthesize_context
+    return _real_synthesize_context(*args, **kwargs)
 
 logger = logging.getLogger(__name__)
 
@@ -122,6 +120,9 @@ def captain_quirk_analyze(request: HttpRequest) -> JsonResponse:
     if not isinstance(context_json, dict):
         return JsonResponse({"error": "context_json must be an object."}, status=400)
 
+    from quirk_engine.quirk_preprocessor import preprocess_investaide_json
+    from quirk_engine.tavily_search import TAVILY_ENGINE
+
     byok = _extract_byok_config(request)
 
     # Stage 0: Deterministic Preprocessing
@@ -136,7 +137,7 @@ def captain_quirk_analyze(request: HttpRequest) -> JsonResponse:
     # Stage 1: LLM Quirk Detection
     t_s1_start = time.perf_counter()
     try:
-        stage1_report: QuirkReport = detect_quirks(
+        stage1_report = detect_quirks(
             minified_payload=prep["minified_payload"],
             auto_flags=prep["auto_flags"],
             primary_name=prep["primary_name"],
@@ -153,7 +154,7 @@ def captain_quirk_analyze(request: HttpRequest) -> JsonResponse:
 
     # Stage 2: Web Search via Tavily + Exa
     t_s2_start = time.perf_counter()
-    search_results: Dict[str, List[SourceCitation]] = {}
+    search_results: Dict[str, List[Any]] = {}
     search_warnings: List[str] = []
     engines_used: List[str] = []
     try:
@@ -188,7 +189,7 @@ def captain_quirk_analyze(request: HttpRequest) -> JsonResponse:
     # Stage 3: Grounded Synthesis
     t_s3_start = time.perf_counter()
     try:
-        memo: MarketContextMemo = synthesize_context(
+        memo = synthesize_context(
             minified_payload=prep["minified_payload"],
             auto_flags=prep["auto_flags"],
             stage1_report=stage1_report,
@@ -296,8 +297,12 @@ def captain_quirk_chat(request: HttpRequest) -> JsonResponse:
     }
     Returns: { "answer": "...", "citations": [...] }
     """
-    import litellm
-    from quirk_engine.llm_router import _resolve_model
+    from quirk_engine.llm_router import (
+        REQUEST_TIMEOUT,
+        _build_api_key_kwargs,
+        _get_litellm,
+        _resolve_model,
+    )
 
     try:
         body = json.loads(request.body.decode("utf-8"))
@@ -341,19 +346,9 @@ def captain_quirk_chat(request: HttpRequest) -> JsonResponse:
     sec_tkr = sec_sec_obj.get("ticker") or meta.get("secondary_ticker") or ""
     sec_name = sec_sec_obj.get("name") or meta.get("secondary_company") or meta.get("secondary_name") or sec_tkr
 
-    def _clean_comp_label(raw_name: str, tkr: str) -> str:
-        words = [
-            w for w in (raw_name or "").split()
-            if not w.upper().endswith(".NS") and not w.upper().endswith(".BO") and not w.startswith("^")
-        ]
-        legal_suffixes = {"LIMITED", "LTD", "LTD.", "PVT", "PVT.", "PRIVATE", "CORP", "INC", "INC."}
-        while words and words[-1].upper().strip(".,") in {s.strip(".,") for s in legal_suffixes}:
-            words.pop()
-        cleaned = " ".join(words).strip()
-        return cleaned or (tkr or "").replace(".NS", "").replace(".BO", "").strip()
-
-    clean_pri = _clean_comp_label(pri_name, pri_tkr)
-    clean_sec = _clean_comp_label(sec_name, sec_tkr) if sec_name else ""
+    from quirk_engine.quirk_agent import clean_entity_for_search
+    clean_pri = clean_entity_for_search(pri_name) or (pri_tkr or "").replace(".NS", "").replace(".BO", "").strip()
+    clean_sec = (clean_entity_for_search(sec_name) or (sec_tkr or "").replace(".NS", "").replace(".BO", "").strip()) if sec_name else ""
 
     def _core_entity_tokens(comp_name: str, tkr: str) -> List[str]:
         stop = {"limited", "ltd", "ltd.", "pvt", "private", "company", "corp", "corporation", "industries", "india", "the", "of", "and"}
@@ -407,21 +402,22 @@ def captain_quirk_chat(request: HttpRequest) -> JsonResponse:
     if needs_search and (byok["tavily_key"] or byok["exa_key"]):
         try:
             from quirk_engine.tavily_search import (
-                search_dual_queries,
-                _deduplicate_citations,
+                EXCLUDE_DOMAINS,
                 FOREIGN_COLLISION_PATTERNS,
+                _deduplicate_citations,
+                search_dual_queries,
             )
             stop_q = {"how", "is", "what", "are", "the", "can", "you", "tell", "me", "about", "please", "explain", "in", "for", "across", "performing", "vs", "versus", "did", "why", "was"}
             clean_q_words = [w for w in question.split() if w.lower().strip("?.,") not in stop_q]
             clean_q = " ".join(clean_q_words[:6]).strip("?.,")
 
-            # Strict company-entity anchoring: prefix every query with "<Company Name> India"
+            # Unquoted clean company-entity anchoring: prefix every query with <Company Name> India
             if is_pair_compare and clean_sec:
-                entity_prefix = f'"{clean_pri} India" "{clean_sec} India"'
+                entity_prefix = f"{clean_pri} {clean_sec} India"
             elif mentions_sec and clean_sec:
-                entity_prefix = f'"{clean_sec} India"'
+                entity_prefix = f"{clean_sec} India"
             else:
-                entity_prefix = f'"{clean_pri} India"'
+                entity_prefix = f"{clean_pri} India"
 
             chat_queries = [
                 f"{entity_prefix} {clean_q} quarterly results investor presentation".strip(),
@@ -442,7 +438,7 @@ def captain_quirk_chat(request: HttpRequest) -> JsonResponse:
             loop.close()
 
             res_map = dual_res.get("results") or {}
-            all_citations: List[SourceCitation] = []
+            all_citations: List[Any] = []
             for q_key, c_list in res_map.items():
                 if isinstance(c_list, list):
                     all_citations.extend(c_list)
@@ -495,16 +491,17 @@ def captain_quirk_chat(request: HttpRequest) -> JsonResponse:
         "2. Strictly answer in 3–5 punchy sentences or clean bullet points.\n"
         "3. ENTITY ISOLATION: Only cite facts explicitly belonging to the target Indian company. Never cite foreign homonyms (e.g. Titan Wealth, FMC Corporation) or unrelated companies.\n"
         "4. TEMPORAL ISOLATION (CRITICAL): Indian FY runs Apr 1–Mar 31 (Q1 FY25 = Apr–Jun 2024, Q4 FY25 = Jan–Mar 2025). NEVER attribute an event or accounting/wage definition change from a later fiscal year (e.g. FY26) to an earlier period (e.g. FY23). If no period-matched evidence exists, state Insufficient Context / unavailable rather than guessing.\n"
-        "5. Zero LaTeX math delimiters around metrics (write plain text P/E) and zero raw snake_case field names (write 'TTM P/E vs median').\n"
-        "6. Actively synthesize grounded Tavily and Exa citations when relevant and period-matched.\n"
+        "5. CLEAN TEXT ONLY: Zero LaTeX math delimiters ($...$), zero LaTeX commands (\\times, \\approx, \\%, \\ge, \\le), and zero raw snake_case field names (write 'TTM P/E vs median', '71.22x', '~15%').\n"
+        "6. Actively synthesize grounded Tavily and Exa citations when relevant and period-matched (including macro/commodity/FX context when benchmark_meta shows commodity or currency exposure).\n"
         "7. CHART OVERLAY PINNING (STRICT ISO DATE):\n"
-        "If your response explains a specific dated event, quarter, or inflection on the chart (mapping fiscal quarters to their exact announcement or quarter-end date on the chart's x-axis, e.g. Q4 FY23 -> 2023-05-20 or 2023-03-31, Q3 FY25 -> 2025-02-04 or 2024-12-31), append on the very last line:\n"
+        "If your response explains a specific dated event, quarter (e.g. Q4 FY23 -> 2023-03-31, Q3 FY25 -> 2024-12-31), OR month-year period (e.g. Apr 2017 -> 2017-04-15, June 2017 -> 2017-06-15, Mar 2026 -> 2026-03-15), append on the very last line:\n"
         '<!--CHART_ANCHOR:{"anchor_date":"YYYY-MM-DD","label":"Short 3-4 word label","target_subplot":"price"|"pe","security":"primary"|"secondary"}-->\n'
-        "If no specific date applies (e.g. conceptual or multi-year overview questions), omit this tag completely."
+        "Reserve omitting this tag strictly for multi-year (>12 months) spans or non-temporal conceptual questions."
     )
 
     context_snippet = {
         "metadata": context_json.get("metadata"),
+        "benchmark_meta": context_json.get("benchmark_meta"),
         "annual_financials_4y": context_json.get("annual_financials_4y"),
         "valuation_snapshot": context_json.get("valuation_snapshot"),
         "eps_trajectory": context_json.get("eps_trajectory"),
@@ -538,7 +535,8 @@ def captain_quirk_chat(request: HttpRequest) -> JsonResponse:
 
     t_synth_start = time.perf_counter()
     try:
-        response = litellm.completion(
+        litellm_mod = _get_litellm()
+        response = litellm_mod.completion(
             model=resolved_model,
             messages=messages,
             max_tokens=600,
@@ -596,7 +594,6 @@ def captain_quirk_chat(request: HttpRequest) -> JsonResponse:
         # Preserved UI Query Trace fields:
         "resolution_path": "live_tavily_exa_search" if (needs_search and citations) else "context_json_only",
         "anchored_queries": chat_queries if (needs_search and (byok["tavily_key"] or byok["exa_key"])) else [],
-        "search_diagnostics": search_diagnostics,
         "stage_latencies_ms": {
             "search_ms": search_ms,
             "synthesis_ms": synthesis_ms,
@@ -645,12 +642,12 @@ def _to_iso_date_str(raw_val: Any) -> Optional[str]:
             yr += 2000
         return f"{yr}-03-31"
 
-    # Month Year: March 2020 -> 2020-03-23 / last day
-    m_my = re.search(r"\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s*(20\d{2})\b", s, flags=re.IGNORECASE)
+    # Month Year: Apr 2017 -> 2017-04-15, June 2017 -> 2017-06-15, Mar 2026 -> 2026-03-15
+    m_my = re.search(r"\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*[\s,-]*(20\d{2})\b", s, flags=re.IGNORECASE)
     if m_my:
-        month_map = {"jan": "01-31", "feb": "02-28", "mar": "03-31", "apr": "04-30", "may": "05-31", "jun": "06-30", "jul": "07-31", "aug": "08-31", "sep": "09-30", "oct": "10-31", "nov": "11-30", "dec": "12-31"}
+        month_num = {"jan": "01", "feb": "02", "mar": "03", "apr": "04", "may": "05", "jun": "06", "jul": "07", "aug": "08", "sep": "09", "oct": "10", "nov": "11", "dec": "12"}
         mk = m_my.group(1).lower()[:3]
-        return f"{m_my.group(2)}-{month_map[mk]}"
+        return f"{m_my.group(2)}-{month_num[mk]}-15"
 
     # Bare 4-digit year -> end of year
     m_yr = re.search(r"\b(20\d{2})\b", s)
@@ -735,6 +732,43 @@ def _detect_chat_chart_anchor(question: str, answer: str, context_snippet: dict)
                 "end_date": None,
                 "short_label": lbl,
             }
+
+    # 2.5 Specific Month + Year (e.g. "Apr 2017", "June 2017", "Mar 2026") -> YYYY-MM-15
+    my_match = re.search(
+        r"\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*[\s,-]*(20\d{2})\b",
+        question,
+        flags=re.IGNORECASE,
+    ) or re.search(
+        r"\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*[\s,-]*(20\d{2})\b",
+        answer,
+        flags=re.IGNORECASE,
+    )
+    if my_match:
+        my_raw = f"{my_match.group(1)} {my_match.group(2)}"
+        iso_dt = _to_iso_date_str(my_raw)
+        if iso_dt:
+            lbl = f"{my_match.group(1)[:3].title()} {my_match.group(2)}"
+            return {
+                "anchor_date": iso_dt,
+                "label": lbl,
+                "target_subplot": target_sub,
+                "security": sec,
+                "type": "point",
+                "start_date": iso_dt,
+                "end_date": None,
+                "short_label": lbl,
+            }
+
+    # Skip fallback pinning for broad multi-year (>12 months) overview questions without specific dates
+    q_fys = {m.upper().replace(" ", "") for m in re.findall(r"\bFY\s*\d{2,4}\b", question, flags=re.IGNORECASE)}
+    q_yrs = set(re.findall(r"\b(20\d{2})\b", question))
+    if (
+        len(q_fys) > 1
+        or len(q_yrs) > 1
+        or re.search(r"\b(?:20\d{2}|FY\s*\d{2,4})\s*(?:-|to|–|—)\s*(?:20\d{2}|FY\s*\d{2,4})\b", question, flags=re.IGNORECASE)
+        or re.search(r"\b(?:last|past|over|multi[- ]?)\s*(?:2|3|4|5|10|15)?\s*years?\b", question, flags=re.IGNORECASE)
+    ):
+        return None
 
     # 3. Specific Fiscal Year in Question (e.g. "FY26 PAT", "FY25 margin")
     fy_match = re.search(r"\bFY\s*(\d{2,4})\b", question, flags=re.IGNORECASE)

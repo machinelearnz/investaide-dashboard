@@ -17,7 +17,7 @@ except Exception:
         log_writer1 = None
 
 def_exchange = "BSE"
-def_index = "NIFTY50"
+def_index = "^NSEI"
 def_stock= "CRISIL"
 def_yaxis = "Log"
 
@@ -40,12 +40,13 @@ cycle_types = [
 def_cycle_type = "bull_bear"
 
 
-indices =   [
-            ("^NSEI","NIFTY50"),
-            ("^BSESN","SENSEX"),
-#            ("BSE100.BO","BSE100"),
-#            ("BSE200.BO","BSE200"),
-            ]
+try:
+    from .benchmarks import get_grouped_benchmark_choices
+    indices = get_grouped_benchmark_choices()
+except Exception:
+    indices = [
+        ("Equity Indices", [("^NSEI", "NIFTY 50"), ("^BSESN", "BSE SENSEX")]),
+    ]
 
 stocks =   [
 ("ABB.NS","ABB INDIA LIMITED"),
@@ -1462,8 +1463,17 @@ stock_name_code_map = {
 "UNITDSPR.NS": ["UNITED SPIRITS LTD.", "Consumer Goods", "United Spirits"],
 "METROBRAND.NS": ["METRO BRANDS LTD.", "Consumer", "Metro Brands"],
 "MOTHERSON.NS": ["SAMVARDHANA MOTHERSON SUMI LTD.", "Automotive", "Motherson"],
-"^NSEI": ["xxxxx", "yyyyy", "NIFTY50"],
-"^BSESN": ["xxxxx", "yyyyy", "SENSEX"]
+"^NSEI": ["xxxxx", "yyyyy", "NIFTY 50"],
+"^BSESN": ["xxxxx", "yyyyy", "BSE SENSEX"],
+"GC=F": ["xxxxx", "yyyyy", "Gold Global Futures (USD/oz)"],
+"SYNTH:GOLD_INR": ["xxxxx", "yyyyy", "Gold Global Parity INR (₹/10g)"],
+"GOLDBEES.NS": ["xxxxx", "yyyyy", "Gold India ETF (GOLDBEES INR)"],
+"BZ=F": ["xxxxx", "yyyyy", "Brent Crude Oil (USD/bbl)"],
+"SYNTH:CRUDE_INR": ["xxxxx", "yyyyy", "Brent Crude Oil INR (₹/bbl)"],
+"INR=X": ["xxxxx", "yyyyy", "USD / INR Spot"],
+"DX-Y.NYB": ["xxxxx", "yyyyy", "ICE US Dollar Index (DXY)"],
+"SYNTH:INR_IT_BASKET": ["xxxxx", "yyyyy", "IT Revenue-Weighted FX Basket (INR/FCY)"],
+"SYNTH:INR_TWI_BASKET": ["xxxxx", "yyyyy", "Trade-Weighted INR Proxy Basket (INR/FCY)"],
 }
 
 #print(stock_name_code_map["CSB BANK LTD"][0])

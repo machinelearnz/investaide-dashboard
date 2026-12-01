@@ -27,19 +27,27 @@ from reportlab.platypus import (
 
 
 def _clean_text(val: Any) -> str:
-    """Format string cleanly for ReportLab paragraphs, escaping XML entities."""
+    """Format string cleanly for ReportLab paragraphs, escaping XML entities and stripping LaTeX."""
     if val is None:
         return ""
     s = str(val).strip()
+    s = re.sub(r"\\times\b", "x", s)
+    s = re.sub(r"\\approx\b", "~", s)
+    s = re.sub(r"\\%", "%", s)
+    s = re.sub(r"\\(?:ge|geq)\b", ">=", s)
+    s = re.sub(r"\\(?:le|leq)\b", "<=", s)
     s = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
     # Strip raw LaTeX markers if present
     s = re.sub(r"\$([^\$]+)\$", r"\1", s)
+    s = re.sub(r"\$(~?\d+(?:\.\d+)?(?:x|%))", r"\1", s, flags=re.IGNORECASE)
     return s
 
 
 def _get_category_badge_colors(category: str) -> tuple[colors.Color, colors.Color]:
     """Return (bg_color, text_color) for category pill."""
     c = category.lower()
+    if "macro" in c or "commodity" in c or "fx" in c:
+        return colors.HexColor("#F3E8FF"), colors.HexColor("#7E22CE")  # Violet
     if "valuation" in c:
         return colors.HexColor("#EFF6FF"), colors.HexColor("#1D4ED8")  # Blue
     if "eps" in c or "inflection" in c:

@@ -198,10 +198,23 @@ def extract_cycle_performance(risk_metric_df, has_sec=False, sname_mkt="Benchmar
                     break
 
         stk_beta = None
-        for cand in [f"{sname_stk} Beta", "beta", "Beta", "Primary Beta"]:
+        for cand in [
+            f"{sname_stk} Beta",
+            f"{sname_stk} Macro Sensitivity (Beta)",
+            "beta",
+            "Beta",
+            "Macro Sensitivity (Beta)",
+            "Primary Beta",
+        ]:
             if cand in row and pd.notna(row[cand]):
                 stk_beta = safe_num(row[cand])
                 break
+        if stk_beta is None:
+            for c in row.index:
+                cl = str(c).lower()
+                if ("beta" in cl or "macro sensitivity" in cl) and (not sname_stk2 or sname_stk2.lower() not in cl):
+                    stk_beta = safe_num(row[c])
+                    break
 
         stk2_ret = None
         stk2_beta = None
@@ -210,10 +223,16 @@ def extract_cycle_performance(risk_metric_df, has_sec=False, sname_mkt="Benchmar
                 if cand in row and pd.notna(row[cand]):
                     stk2_ret = safe_num(row[cand])
                     break
-            for cand in [f"{sname_stk2} Beta", "Secondary Beta"]:
+            for cand in [f"{sname_stk2} Beta", f"{sname_stk2} Macro Sensitivity (Beta)", "Secondary Beta"]:
                 if cand in row and pd.notna(row[cand]):
                     stk2_beta = safe_num(row[cand])
                     break
+            if stk2_beta is None:
+                for c in row.index:
+                    cl = str(c).lower()
+                    if ("beta" in cl or "macro sensitivity" in cl) and sname_stk2.lower() in cl:
+                        stk2_beta = safe_num(row[c])
+                        break
 
         cycles_list.append({
             "phase": phase_str,
@@ -594,10 +613,16 @@ def build_ai_analysis_payload(benchmark, primary_ticker, primary_name, secondary
     edate_str = act_edate.strftime("%Y-%m-%d") if hasattr(act_edate, 'strftime') else (str(act_edate) if act_edate else None)
 
     # 1. Metadata
+    from .benchmarks import get_benchmark_spec, resolve_benchmark_id
+    ben_id = resolve_benchmark_id(benchmark or rep_data.get('benchmark') or "^NSEI")
+    bench_spec = get_benchmark_spec(ben_id)
+
     metadata = {
         "analysis_mode": analysis_mode,
         "currency": "INR",
-        "benchmark": benchmark or "^NSEI",
+        "benchmark": ben_id,
+        "benchmark_label": bench_spec["label"],
+        "benchmark_category": bench_spec["category"],
         "primary_security": {
             "ticker": primary_ticker,
             "name": primary_name or sc.short_name(primary_ticker)
@@ -696,10 +721,66 @@ def build_ai_analysis_payload(benchmark, primary_ticker, primary_name, secondary
         has_secondary=has_secondary
     )
 
+    # 9. Benchmark & Macro Sensitivity Context
+    bench_horizon_ret = None
+    bench_corr_primary = None
+    bench_corr_secondary = None
+    bench_macro_beta_primary = None
+    bench_macro_beta_secondary = None
+    if prices_df is not None and not prices_df.empty and prices_df.shape[1] >= 2:
+        b_ser = prices_df.iloc[:, 0].dropna()
+        if len(b_ser) >= 2 and b_ser.iloc[0] != 0:
+            bench_horizon_ret = round(float((b_ser.iloc[-1] / b_ser.iloc[0] - 1.0) * 100.0), 2)
+        try:
+            col_cap = 3 if (has_secondary and prices_df.shape[1] >= 3 and prices_df.columns[2] != 'Phase') else 2
+            ret_df = np.log(prices_df.iloc[:, :col_cap] / prices_df.iloc[:, :col_cap].shift(1)).dropna()
+            if not ret_df.empty and ret_df.shape[1] >= 2:
+                b_var = float(ret_df.iloc[:, 0].var())
+                c1 = ret_df.iloc[:, 1].corr(ret_df.iloc[:, 0])
+                if pd.notna(c1) and np.isfinite(c1):
+                    bench_corr_primary = round(float(c1), 3)
+                if b_var > 1e-12:
+                    cov1 = float(ret_df.iloc[:, 1].cov(ret_df.iloc[:, 0]))
+                    if pd.notna(cov1) and np.isfinite(cov1):
+                        bench_macro_beta_primary = round(cov1 / b_var, 3)
+                if has_secondary and ret_df.shape[1] >= 3:
+                    c2 = ret_df.iloc[:, 2].corr(ret_df.iloc[:, 0])
+                    if pd.notna(c2) and np.isfinite(c2):
+                        bench_corr_secondary = round(float(c2), 3)
+                    if b_var > 1e-12:
+                        cov2 = float(ret_df.iloc[:, 2].cov(ret_df.iloc[:, 0]))
+                        if pd.notna(cov2) and np.isfinite(cov2):
+                            bench_macro_beta_secondary = round(cov2 / b_var, 3)
+        except Exception:
+            pass
+
+    benchmark_meta = {
+        "id": bench_spec["id"],
+        "label": bench_spec["label"],
+        "short_label": bench_spec["short_label"],
+        "category": bench_spec["category"],
+        "unit": bench_spec["unit"],
+        "horizon_return_pct": bench_horizon_ret,
+        "return_correlation": bench_corr_primary,
+        "secondary_return_correlation": bench_corr_secondary,
+        "macro_beta": bench_macro_beta_primary,
+        "secondary_macro_beta": bench_macro_beta_secondary,
+        "cycle_returns": [
+            {
+                "phase": c.get("phase"),
+                "start_date": c.get("start_date"),
+                "end_date": c.get("end_date"),
+                "benchmark_return_pct": c.get("benchmark_return_pct"),
+            }
+            for c in (cycle_perf or [])
+        ],
+    }
+
     payload = {
         "schema_version": "1.0",
         "generated_at": now_iso,
         "metadata": metadata,
+        "benchmark_meta": benchmark_meta,
         "valuation_snapshot": valuation_snapshot,
         "cycle_performance": cycle_perf,
         "relative_value_summary": rv_summary,

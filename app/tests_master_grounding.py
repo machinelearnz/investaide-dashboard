@@ -15,8 +15,14 @@ from unittest.mock import MagicMock, patch
 
 from django.test import Client, TestCase
 
+from app.ia_captain_quirk_api import _detect_chat_chart_anchor, _to_iso_date_str
 from app.ia_stockcharts import ia_map_indian_fiscal_quarter
-from quirk_engine.quirk_agent import QuirkItem, detect_quirks
+from quirk_engine.quirk_agent import (
+    QuirkItem,
+    _clean_editorial_text,
+    clean_entity_for_search,
+    detect_quirks,
+)
 from quirk_engine.quirk_preprocessor import _build_priority_quirks, _cycle_inflections
 from quirk_engine.tavily_search import (
     SourceCitation,
@@ -309,7 +315,8 @@ class ChatEntityIsolationAndTraceTests(TestCase):
         # Entity isolation dropped Titan Wealth (foreign collision) & Bajaj Finserv (unrelated entity), kept Titan Company
         self.assertEqual(len(data["citations"]), 1)
         self.assertEqual(data["citations"][0]["title"], "Titan Company Q4 FY25 Results")
-        self.assertEqual(data["debug_trace"]["search_diagnostics"]["filtered_out_count"], 1)
+        self.assertEqual(data["debug_trace"]["query_diagnostics"]["filtered_out_count"], 1)
+        self.assertNotIn("search_diagnostics", data["debug_trace"])
 
         # Anchor normalized to strict ISO date
         self.assertEqual(data["chart_anchor"]["anchor_date"], "2025-03-31")
@@ -322,10 +329,56 @@ class ChatEntityIsolationAndTraceTests(TestCase):
         self.assertIn("timestamp", dt)
         self.assertIn("question", dt)
         self.assertTrue(len(dt["search_queries"]) >= 1)
-        self.assertTrue(all('"TITAN COMPANY India"' in q for q in dt["search_queries"]))
+        self.assertTrue(all("Titan Company India" in q and '"' not in q for q in dt["search_queries"]))
         self.assertIn("grounded_sources", dt)
         self.assertIn("latency_ms", dt)
         raw_str = json.dumps(data)
         self.assertNotIn("secret_llm_key", raw_str)
         self.assertNotIn("secret_tavily_key", raw_str)
         self.assertNotIn("secret_exa_key", raw_str)
+
+
+class FinalPolishHygieneAndAnchorTests(TestCase):
+    def test_clean_editorial_text_strips_latex_commands_and_delimiters(self):
+        raw = r"Median $P/E$ expanded to $71.22\times$ ($\approx 15\%$ above band, PE $\ge 50$ and $\le 80$)."
+        cleaned = _clean_editorial_text(raw)
+        self.assertEqual(cleaned, "Median P/E expanded to 71.22x (~ 15% above band, PE >= 50 and <= 80).")
+        self.assertNotIn("$", cleaned)
+        self.assertNotIn("\\", cleaned)
+
+    def test_clean_entity_for_search_unquoted_and_titlecased(self):
+        self.assertEqual(clean_entity_for_search("DIVI'S LABORATORIES LTD."), "Divi's Laboratories")
+        self.assertEqual(clean_entity_for_search("TITAN COMPANY LIMITED"), "Titan Company")
+        self.assertEqual(clean_entity_for_search("HDFC BANK LTD."), "HDFC Bank")
+        self.assertEqual(clean_entity_for_search("TCS"), "TCS")
+
+    def test_month_year_chat_anchor_maps_to_15th_and_multiyear_returns_none(self):
+        self.assertEqual(_to_iso_date_str("Apr 2017"), "2017-04-15")
+        self.assertEqual(_to_iso_date_str("June 2017"), "2017-06-15")
+        self.assertEqual(_to_iso_date_str("Mar 2026"), "2026-03-15")
+
+        ctx = {"metadata": {"primary_security": {"ticker": "DIVISLAB.NS", "name": "DIVI'S LABORATORIES LTD."}}}
+        pin_apr = _detect_chat_chart_anchor("What drove Divi's rally in Apr 2017?", "Recovery started in Apr 2017.", ctx)
+        self.assertIsNotNone(pin_apr)
+        self.assertEqual(pin_apr["anchor_date"], "2017-04-15")
+
+        pin_multi = _detect_chat_chart_anchor(
+            "Compare FY23-FY26 PAT growth trajectory over the last 4 years",
+            "PAT grew steadily across FY23 to FY26.",
+            ctx,
+        )
+        self.assertIsNone(pin_multi)
+
+    def test_macro_track_routing_and_unquoted_queries(self):
+        q_macro = QuirkItem(
+            title="Titan: Sensitivity to Gold Parity INR",
+            category="Macro / Commodity & FX Sensitivity",
+            data_observation="Gold moved +85% with strong tailwinds.",
+            research_question="How did gold rally impact jewellery demand?",
+            search_query='"Titan Company" India gold price jewellery margin',
+        )
+        # Note QuirkItem validator allows sanitized search_query, route_single_track_query strips quotes
+        routed_q, track = route_single_track_query(q_macro)
+        self.assertEqual(track, TRACK_MACRO)
+        self.assertNotIn('"', routed_q)
+        self.assertLessEqual(len(routed_q.split()), 14)

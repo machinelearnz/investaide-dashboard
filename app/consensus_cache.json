@@ -163,8 +163,8 @@
     "target_mean": 5150.0,
     "target_high": 5200.0,
     "forward_eps": 146.90254,
-    "forward_pe": 27.07373,
-    "trailing_pe": 32.46959,
+    "forward_pe": 26.851816,
+    "trailing_pe": 32.203445,
     "is_consensus": true
   },
   "MGL.NS": {
@@ -391,8 +391,32 @@
     "target_mean": 5516.6284,
     "target_high": 6150.0,
     "forward_eps": 88.35683,
-    "forward_pe": 53.329212,
-    "trailing_pe": 59.979637,
+    "forward_pe": 53.471817,
+    "trailing_pe": 60.140022,
+    "is_consensus": true
+  },
+  "ASIANPAINT.NS": {
+    "ticker": "ASIANPAINT.NS",
+    "sname": "ASIAN PAINTS LTD.",
+    "target_low": 1925.0,
+    "target_median": 2850.0,
+    "target_mean": 2764.9412,
+    "target_high": 3300.0,
+    "forward_eps": 60.4555,
+    "forward_pe": 42.47091,
+    "trailing_pe": 50.883873,
+    "is_consensus": true
+  },
+  "KANSAINER.NS": {
+    "ticker": "KANSAINER.NS",
+    "sname": "KANSAI NEROLAC PAINTS LTD.",
+    "target_low": 193.0,
+    "target_median": 240.0,
+    "target_mean": 243.88235,
+    "target_high": 315.0,
+    "forward_eps": 10.07716,
+    "forward_pe": 19.519388,
+    "trailing_pe": 26.122177,
     "is_consensus": true
   }
 }
