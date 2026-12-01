@@ -119,11 +119,25 @@
             <button id="btn-print-memo" type="button" class="btn btn-sm btn-outline-info" style="border-radius: 6px; font-size: 0.78rem; font-weight: 600; padding: 5px 12px;">
               🖨️ Print / Save Memo
             </button>
+            <!-- Debug Trace Controls: shown when trace is available, hidden in print -->
+            <span id="cq-debug-controls" class="quirk-debug-controls" style="display:none; gap: 6px; align-items: center;">
+              <button type="button" onclick="window.iaToggleDebugTrace()" class="btn btn-sm" style="background: rgba(100,116,139,0.12); border: 1px solid rgba(100,116,139,0.3); color: #94A3B8; font-size: 0.72rem; padding: 3px 8px; border-radius: 4px; cursor: pointer;" title="Toggle pipeline debug trace">🐞 Inspect Trace</button>
+              <button type="button" onclick="window.iaExportDebugTrace()" class="btn btn-sm" style="background: rgba(100,116,139,0.12); border: 1px solid rgba(100,116,139,0.3); color: #94A3B8; font-size: 0.72rem; padding: 3px 8px; border-radius: 4px; cursor: pointer;" title="Download trace JSON">⬇ Export JSON</button>
+            </span>
             <span id="cq-meta-runtime" class="badge" style="background: rgba(30, 41, 59, 0.8); color: #94A3B8; font-family: 'JetBrains Mono', monospace; font-size: 0.72rem; padding: 5px 9px;"></span>
           </div>
         </div>
         <p id="cq-executive-summary" style="color: #E2E8F0; font-size: 0.95rem; line-height: 1.6; margin: 0; font-weight: 400;"></p>
       </div>
+    </div>
+
+    <!-- Debug Trace Drawer (collapsible, hidden by default, excluded from print) -->
+    <div id="cq-debug-drawer" class="quirk-debug-drawer" style="display:none; margin-top: 10px; background: #060A12; border: 1px solid rgba(100,116,139,0.35); border-radius: 8px; padding: 14px 16px; overflow-x: auto;">
+      <div class="d-flex align-items-center justify-content-between mb-2">
+        <span style="color: #38BDF8; font-size: 0.78rem; font-weight: 700;">🐞 Pipeline Debug Trace</span>
+        <button type="button" onclick="window.iaToggleDebugTrace()" style="background: none; border: none; color: #64748B; font-size: 0.72rem; cursor: pointer;">✕ Close</button>
+      </div>
+      <pre id="cq-debug-trace-json" style="color: #94A3B8; font-family: 'JetBrains Mono', monospace; font-size: 0.72rem; line-height: 1.5; margin: 0; white-space: pre-wrap; word-break: break-all; max-height: 420px; overflow-y: auto;"></pre>
     </div>
 
     <!-- Tabular Catalyst Ledger Header -->
@@ -210,8 +224,8 @@
 
 <style>
   #cq-floating-btn:hover {
-    transform: translateY(-50%) translateX(-4px) !important;
-    box-shadow: -6px 8px 28px rgba(56, 189, 248, 0.45) !important;
+    transform: translateY(-50%) scale(1.03) !important;
+    box-shadow: 0 8px 28px rgba(56, 189, 248, 0.45) !important;
     border-color: #38BDF8 !important;
   }
   .cq-chip {
@@ -257,8 +271,29 @@
     #cq-drawer-backdrop,
     .btn-trigger-summon,
     .pe-ceiling-toolbar,
-    .quirk-overlay-wrap {
+    .quirk-overlay-wrap,
+    .quirk-debug-controls,
+    #cq-debug-controls,
+    .quirk-debug-drawer,
+    #cq-debug-drawer {
       display: none !important;
+    }
+
+    #cq-ledger-table {
+      table-layout: fixed !important;
+      width: 100% !important;
+      max-width: 100% !important;
+    }
+
+    #cq-ledger-table th,
+    #cq-ledger-table td,
+    #cq-ledger-table p,
+    #cq-ledger-table a,
+    #cq-ledger-table .cq-source-pill {
+      overflow-wrap: anywhere !important;
+      word-break: break-word !important;
+      white-space: normal !important;
+      max-width: 100% !important;
     }
   }
 </style>

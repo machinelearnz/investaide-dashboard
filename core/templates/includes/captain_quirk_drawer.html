@@ -4,8 +4,8 @@
 <!-- (Rendered globally so it persists over any of the 4 sub-tabs)  -->
 <!-- ============================================================== -->
 
-<!-- 1. Floating Action Tab (Right Edge of Screen) -->
-<div id="cq-floating-btn" class="quirk-floating-badge" title="Open Captain Quirk AI Co-Pilot" onclick="if (window.openCaptainQuirkDrawer) window.openCaptainQuirkDrawer()" style="position: fixed; right: 0; top: 48%; transform: translateY(-50%); z-index: 1040; display: none; align-items: center; gap: 7px; background: linear-gradient(135deg, #090E17 0%, #0F172A 100%); border: 1.5px solid #38BDF8; border-right: none; border-radius: 12px 0 0 12px; padding: 11px 15px 11px 12px; box-shadow: -4px 6px 22px rgba(0, 0, 0, 0.7); cursor: pointer; transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);">
+<!-- 1. Floating Action Tab (Right Edge of Screen, Safe Margin) -->
+<div id="cq-floating-btn" class="quirk-floating-badge" title="Captain Quirk AI Co-Pilot — Summon or Jump to Memo & Chat" style="position: fixed; right: 20px; top: 48%; transform: translateY(-50%); max-width: calc(100vw - 32px); z-index: 1055; display: none; align-items: center; gap: 7px; background: linear-gradient(135deg, #090E17 0%, #0F172A 100%); border: 1.5px solid #38BDF8; border-radius: 12px; padding: 10px 14px; box-shadow: 0 6px 22px rgba(0, 0, 0, 0.7); cursor: pointer; user-select: none; transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);">
   <span style="font-size: 1.2rem; line-height: 1;">⚡</span>
   <div style="display: flex; flex-direction: column; align-items: flex-start; line-height: 1.15;">
     <span style="color: #38BDF8; font-weight: 800; font-size: 0.82rem; letter-spacing: 0.04em;">QUIRK</span>

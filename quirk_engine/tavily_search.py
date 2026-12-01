@@ -28,8 +28,11 @@ from quirk_engine.quirk_agent import QuirkItem, SourceCitation
 
 logger = logging.getLogger(__name__)
 
+import re
+
 TAVILY_SEARCH_URL = "https://api.tavily.com/search"
 DEFAULT_MAX_RESULTS = 3
+MAX_STAGE2_QUERIES = 7
 REQUEST_TIMEOUT_SECONDS = 15.0
 
 # Provenance Tags
@@ -42,36 +45,116 @@ TRACK_MACRO = "Thematic / Macro"
 TRACK_VALUATION = "Valuation / Sentiment"
 ALL_TRACKS = [TRACK_CORPORATE, TRACK_MACRO, TRACK_VALUATION]
 
+# Noise & Static PDF Filters
+NOISE_URL_PATTERNS: Tuple[str, ...] = (
+    "factsheet",
+    "fund-factsheets",
+    "icav",
+    "umbrella-fund",
+    "new-wealth-series",
+    "semi-annual-report",
+    "stock-market-live-updates",
+    "share-market-nifty-sensex-live",
+)
+
+STATIC_AR_PATTERNS: Tuple[str, ...] = (
+    "annual_reports/",
+    "annual-report-",
+    "ar_202",
+)
+
+FOREIGN_COLLISION_PATTERNS: Tuple[str, ...] = (
+    "titan wealth",
+    "fmc corporation",
+    "fmc corp",
+    "titan machinery",
+    "titan international",
+    "titan medical",
+)
+
 
 def _normalize_url(raw_url: str) -> str:
     """
-    Normalize URL by lowercasing scheme/host and stripping query parameters,
-    fragments, and trailing slashes for clean deduplication across engines.
+    Normalize URL by stripping query parameters/fragments, trailing slashes,
+    and lowercasing (`url.split("?")[0].rstrip("/").lower()` semantics)
+    for deterministic deduplication across engines and queries.
     """
     if not raw_url:
         return ""
     try:
-        parsed = urllib.parse.urlsplit(raw_url.strip())
-        scheme = parsed.scheme.lower()
-        netloc = parsed.netloc.lower()
-        path = parsed.path.rstrip("/")
-        return urllib.parse.urlunsplit((scheme, netloc, path, "", ""))
+        clean = raw_url.strip().split("#")[0].split("?")[0].rstrip("/").lower()
+        return clean
     except Exception:
-        return raw_url.strip().rstrip("/")
+        return raw_url.strip().rstrip("/").lower()
+
+
+def _is_noise_citation(url: str, title: str = "", snippet: str = "") -> bool:
+    """Return True if citation URL is a mutual fund factsheet/live-blog or foreign name collision."""
+    u_low = (url or "").lower()
+    if any(pat in u_low for pat in NOISE_URL_PATTERNS):
+        return True
+    corpus = f"{title} {snippet}".lower()
+    if any(col in corpus for col in FOREIGN_COLLISION_PATTERNS):
+        return True
+    return False
+
+
+def _is_static_annual_report(url: str) -> bool:
+    u_low = (url or "").lower()
+    return any(pat in u_low for pat in STATIC_AR_PATTERNS)
+
+
+def _filter_and_deduplicate_citations(
+    citations: List[SourceCitation],
+    seen_urls: Optional[set] = None,
+    ar_counter: Optional[List[int]] = None,
+    limit: Optional[int] = None,
+) -> Tuple[List[SourceCitation], int]:
+    """
+    Filter out noisy factsheets/live-blogs/foreign-collisions, enforce at most 1
+    static Annual Report PDF per run, and deduplicate by normalized URL.
+    Returns (filtered_list, dropped_count).
+    """
+    if seen_urls is None:
+        seen_urls = set()
+    if ar_counter is None:
+        ar_counter = [0]
+
+    kept: List[SourceCitation] = []
+    dropped = 0
+    for c in citations:
+        url = getattr(c, "url", "") or ""
+        title = getattr(c, "title", "") or ""
+        snippet = getattr(c, "snippet", "") or ""
+        norm = _normalize_url(url)
+        if not norm:
+            dropped += 1
+            continue
+        if _is_noise_citation(url, title, snippet):
+            dropped += 1
+            continue
+        if _is_static_annual_report(url):
+            if ar_counter[0] >= 1:
+                dropped += 1
+                continue
+        if norm in seen_urls:
+            dropped += 1
+            continue
+
+        seen_urls.add(norm)
+        if _is_static_annual_report(url):
+            ar_counter[0] += 1
+        kept.append(c)
+        if limit is not None and len(kept) >= limit:
+            break
+
+    return kept, dropped
 
 
 def _deduplicate_citations(citations: List[SourceCitation]) -> List[SourceCitation]:
-    """Deduplicate citations by normalized URL while preserving first-seen provenance."""
-    seen_urls = set()
-    deduped: List[SourceCitation] = []
-    for c in citations:
-        norm = _normalize_url(c.url)
-        if not norm:
-            continue
-        if norm not in seen_urls:
-            seen_urls.add(norm)
-            deduped.append(c)
-    return deduped
+    """Deduplicate citations by normalized URL while preserving first-seen provenance and noise filters."""
+    kept, _ = _filter_and_deduplicate_citations(citations)
+    return kept
 
 
 def _should_verify_ssl() -> bool:
@@ -153,24 +236,28 @@ async def search_single_query(
 
     domains_to_exclude = list(EXCLUDE_DOMAINS if exclude_domains is None else exclude_domains)
 
-    payload = {
+    payload: Dict[str, Any] = {
         "api_key": resolved_key,
         "query": query,
         "search_depth": "basic",
-        "max_results": max_results,
+        "topic": "finance",
+        "max_results": max(max_results, 5),
         "include_answer": False,
         "include_raw_content": False,
         "exclude_domains": domains_to_exclude,
     }
+    q_low = query.lower()
+    if "india" in q_low or ".ns" in q_low or ".bo" in q_low:
+        payload["country"] = "india"
 
     own_client = False
     if client is None:
         client = httpx.AsyncClient(timeout=REQUEST_TIMEOUT_SECONDS, verify=_should_verify_ssl())
         own_client = True
 
-    try:
+    async def _post_tavily(req_payload: Dict[str, Any]) -> httpx.Response:
         try:
-            response = await client.post(TAVILY_SEARCH_URL, json=payload)
+            return await client.post(TAVILY_SEARCH_URL, json=req_payload)
         except (httpx.ConnectError, ssl.SSLError) as exc:
             err_str = str(exc)
             if "certificate verify failed" in err_str or "self-signed certificate" in err_str or "CERTIFICATE_VERIFY_FAILED" in err_str:
@@ -179,23 +266,25 @@ async def search_single_query(
                     query,
                 )
                 async with httpx.AsyncClient(timeout=REQUEST_TIMEOUT_SECONDS, verify=False) as insecure_client:
-                    response = await insecure_client.post(TAVILY_SEARCH_URL, json=payload)
-            else:
-                raise
+                    return await insecure_client.post(TAVILY_SEARCH_URL, json=req_payload)
+            raise
 
-        if response.status_code == 400 and "exclude_domains" in response.text:
-            logger.warning("Tavily API rejected exclude_domains parameter. Retrying without it.")
+    try:
+        response = await _post_tavily(payload)
+
+        if response.status_code == 400:
+            err_txt = response.text.lower()
             payload_fallback = dict(payload)
-            payload_fallback.pop("exclude_domains", None)
-            try:
-                response = await client.post(TAVILY_SEARCH_URL, json=payload_fallback)
-            except (httpx.ConnectError, ssl.SSLError) as exc:
-                err_str = str(exc)
-                if "certificate verify failed" in err_str or "self-signed certificate" in err_str or "CERTIFICATE_VERIFY_FAILED" in err_str:
-                    async with httpx.AsyncClient(timeout=REQUEST_TIMEOUT_SECONDS, verify=False) as insecure_client:
-                        response = await insecure_client.post(TAVILY_SEARCH_URL, json=payload_fallback)
-                else:
-                    raise
+            changed = False
+            for opt_key in ("country", "topic", "exclude_domains"):
+                if opt_key in err_txt or opt_key in payload_fallback:
+                    if opt_key == "exclude_domains" and "exclude_domains" not in err_txt:
+                        continue
+                    payload_fallback.pop(opt_key, None)
+                    changed = True
+            if changed:
+                logger.warning("Tavily API returned 400; retrying without optional filter params.")
+                response = await _post_tavily(payload_fallback)
 
         if response.status_code in (401, 403):
             msg = f"Tavily API Authentication failed (HTTP {response.status_code}). Please check your Tavily API key."
@@ -215,13 +304,13 @@ async def search_single_query(
 
         results = data.get("results") or []
         citations: List[SourceCitation] = []
-        for r in results[:max_results]:
+        for r in results:
             title = (r.get("title") or "Web Source").strip()
             url = (r.get("url") or "").strip()
             content = (r.get("content") or "").strip()
             snippet = content[:300] if len(content) > 300 else content
 
-            if url and snippet:
+            if url and snippet and not _is_noise_citation(url, title, snippet):
                 citations.append(
                     SourceCitation(
                         title=title,
@@ -232,7 +321,7 @@ async def search_single_query(
                         track=track,
                     )
                 )
-        return citations
+        return citations[:max(max_results, 5)]
     except httpx.HTTPStatusError as exc:
         code = exc.response.status_code
         msg = f"Tavily search HTTP {code} error for '{query}'"
@@ -263,17 +352,21 @@ def _sync_exa_search(
     start_published_date: Optional[str] = None,
 ) -> List[SourceCitation]:
     """
-    Call Exa using exa-py with contents options:
-    contents={"highlights": {"max_characters": 400}, "text": {"max_characters": 400}}
-    Extracts snippet from highlights (joined) with fallback to text, sanitizes quotes/newlines.
+    Call Exa using exa-py with query-guided highlights to avoid Page-1 TOC boilerplate:
+    contents={"highlights": {"query": query, "num_sentences": 3, "max_characters": 450}, "text": {"max_characters": 450}}
+    Fetches num_results=max(max_results, 6) for cross-query deduplication headroom.
     """
     from exa_py import Exa
 
     exa = Exa(api_key=api_key, timeout=15.0)
+    fetch_count = max(max_results, 6)
     kwargs: Dict[str, Any] = {
         "type": "auto",
-        "num_results": max_results,
-        "contents": {"highlights": {"max_characters": 400}, "text": {"max_characters": 400}},
+        "num_results": fetch_count,
+        "contents": {
+            "highlights": {"query": query, "num_sentences": 3, "max_characters": 450},
+            "text": {"max_characters": 450},
+        },
     }
     if exclude_domains:
         kwargs["exclude_domains"] = exclude_domains
@@ -287,6 +380,9 @@ def _sync_exa_search(
         if "exclude_domains" in err_msg or "excludedomains" in err_msg:
             kwargs.pop("exclude_domains", None)
             res = exa.search(query, **kwargs)
+        elif "highlights" in err_msg or "query" in err_msg:
+            kwargs["contents"] = {"highlights": {"max_characters": 450}, "text": {"max_characters": 450}}
+            res = exa.search(query, **kwargs)
         else:
             raise
 
@@ -298,7 +394,7 @@ def _sync_exa_search(
         highlights = getattr(r, "highlights", None) or (r.get("highlights") if isinstance(r, dict) else [])
         text = getattr(r, "text", None) or (r.get("text") if isinstance(r, dict) else "")
 
-        # Extract snippet from highlights (joined) with fallback to text
+        # Extract snippet from query-guided highlights (joined) with fallback to text
         if highlights and isinstance(highlights, list) and len(highlights) > 0:
             raw_snippet = " ... ".join([str(h).strip() for h in highlights if h])
         else:
@@ -307,9 +403,9 @@ def _sync_exa_search(
         # Sanitize quotes and newlines
         clean_snippet = " ".join(raw_snippet.replace("\r", " ").replace("\n", " ").split())
         clean_snippet = clean_snippet.replace('"', "'")
-        snippet = clean_snippet[:400] if len(clean_snippet) > 400 else clean_snippet
+        snippet = clean_snippet[:450] if len(clean_snippet) > 450 else clean_snippet
 
-        if url and snippet:
+        if url and snippet and not _is_noise_citation(url, title, snippet):
             citations.append(
                 SourceCitation(
                     title=title,
@@ -386,55 +482,70 @@ async def search_exa_single_query(
     return []
 
 
-def generate_3track_queries(quirk: QuirkItem) -> List[Tuple[str, str]]:
+def _cap_query_words(query: str, max_words: int = 14) -> str:
+    """Ensure a search query never exceeds `max_words` space-separated tokens."""
+    words = query.split()
+    return " ".join(words[:max_words])
+
+
+def route_single_track_query(quirk: QuirkItem) -> Tuple[str, str]:
     """
-    Generate 3 date-anchored queries for a QuirkItem across 3 tracks:
-    1. Track A (Corporate / News): Corporate filings, quarterly earnings, buybacks, board meetings, guidance.
-    2. Track B (Thematic / Macro): Sector headwinds/tailwinds, commodity input cycles, regulatory shifts, competitor dynamics.
-    3. Track C (Valuation / Sentiment): Broker notes, consensus earnings revisions, multiple re-rating, institutional flows.
+    Single-track category router (replaces 4x Cartesian query fan-out).
+    Routes each Stage-0/Stage-1 QuirkItem to exactly ONE matching search track
+    and emits 1 concise query (<= 14 words):
+      - Valuation Re-rating       -> TRACK_VALUATION (valuation / broker track)
+      - Margin / Exceptional Item -> TRACK_CORPORATE (quarterly earnings / EBITDA track)
+      - EPS Inflection            -> TRACK_CORPORATE (quarterly earnings / EBITDA track)
+      - Capital Allocation / Shock -> TRACK_CORPORATE (corporate filings / action track)
+      - Cycle / Beta Divergence   -> TRACK_MACRO     (sector / market-share track)
     """
     base_query = (getattr(quirk, "search_query", None) or getattr(quirk, "title", None) or "").strip()
-    category = getattr(quirk, "category", "") or ""
+    category = (getattr(quirk, "category", "") or "").strip()
+    cat_low = category.lower()
 
-    clean_words = [w for w in base_query.split() if not w.endswith(".NS") and not w.endswith(".BO") and not w.startswith("^")]
+    clean_words = [
+        w for w in base_query.split()
+        if not w.endswith(".NS") and not w.endswith(".BO") and not w.startswith("^")
+    ]
     clean_base = " ".join(clean_words) if clean_words else base_query
+    existing_low = {w.strip('",.:;()').lower() for w in clean_words}
 
-    queries: List[Tuple[str, str]] = []
-
-    # Track A: Hard News / Corporate Announcements
-    if "Capital Allocation" in category or "Share Count" in category:
-        q_corp = f"{clean_base} share buyback rights issue promoter dilution board meeting"
-    elif "Margin" in category or "Exceptional" in category:
-        q_corp = f"{clean_base} quarterly earnings EBITDA operating margin results"
-    elif "EPS" in category:
-        q_corp = f"{clean_base} quarterly net profit PAT revenue earnings announcement"
-    elif "Event" in category or "Shock" in category:
-        q_corp = f"{clean_base} exchange filing news clarification price reaction"
+    if "valuation" in cat_low:
+        track = TRACK_VALUATION
+        extras = ["broker", "target"]
+    elif "cycle" in cat_low or "beta" in cat_low:
+        track = TRACK_MACRO
+        extras = ["sector", "market", "share"]
+    elif "margin" in cat_low or "exceptional" in cat_low or "eps" in cat_low:
+        track = TRACK_CORPORATE
+        extras = ["quarterly", "earnings", "EBITDA"]
+    elif "capital" in cat_low or "share" in cat_low:
+        track = TRACK_CORPORATE
+        extras = ["board", "filing"]
+    elif "event" in cat_low or "shock" in cat_low:
+        track = TRACK_CORPORATE
+        extras = ["exchange", "filing"]
     else:
-        q_corp = f"{clean_base} quarterly earnings financial results announcements"
-    queries.append((q_corp, TRACK_CORPORATE))
+        track = TRACK_CORPORATE
+        extras = ["quarterly", "earnings"]
 
-    # Track B: Thematic / Macro Catalysts
-    if "Margin" in category:
-        q_macro = f"{clean_base} input raw material commodity prices supply chain industry pricing power"
-    elif "Valuation" in category or "Cycle" in category:
-        q_macro = f"{clean_base} industry cycle sector demand tailwinds regulatory policy market share"
-    elif "Capital Allocation" in category:
-        q_macro = f"{clean_base} capital expenditure debt repayment industry capacity expansion"
-    else:
-        q_macro = f"{clean_base} industry sector headwinds tailwinds macro demand trend"
-    queries.append((q_macro, TRACK_MACRO))
+    merged = list(clean_words)
+    for kw in extras:
+        if len(merged) >= 14:
+            break
+        if kw.lower() not in existing_low:
+            merged.append(kw)
+            existing_low.add(kw.lower())
 
-    # Track C: Valuation & Consensus Sentiment
-    if "Valuation" in category:
-        q_val = f"{clean_base} PE multiple expansion broker rerating target price upgrade"
-    elif "EPS" in category:
-        q_val = f"{clean_base} consensus EPS estimates revision broker target upgrade downgrade"
-    else:
-        q_val = f"{clean_base} broker research note target price institutional sentiment"
-    queries.append((q_val, TRACK_VALUATION))
+    return _cap_query_words(" ".join(merged), 14), track
 
-    return queries
+
+def generate_3track_queries(quirk: QuirkItem) -> List[Tuple[str, str]]:
+    """
+    Backward-compatible helper delegating to single-track category routing.
+    Returns a single routed (query, track) tuple <= 14 words.
+    """
+    return [route_single_track_query(quirk)]
 
 
 def select_focused_exa_queries(
@@ -551,13 +662,16 @@ async def search_dual_queries(
             "search_metrics": {"tavily_ms": 0, "exa_ms": 0, "total_search_ms": 0},
         }
 
-    # Determine Exa queries (capped to max 4)
+    # Cap queries at MAX_STAGE2_QUERIES (<= 7 queries => <= 14 total API calls)
+    parsed_queries = parsed_queries[:MAX_STAGE2_QUERIES]
+
+    # Determine Exa queries (capped to <= 7)
     target_exa_queries: List[Tuple[str, str]] = []
     if resolved_exa:
         if focused_exa_queries:
-            target_exa_queries = focused_exa_queries[:4]
+            target_exa_queries = focused_exa_queries[:MAX_STAGE2_QUERIES]
         else:
-            target_exa_queries = parsed_queries[:4]
+            target_exa_queries = parsed_queries[:MAX_STAGE2_QUERIES]
 
     tavily_results: List[Any] = []
     exa_results: List[Any] = []
@@ -630,18 +744,36 @@ async def search_dual_queries(
             else:
                 exa_citations_by_track[TRACK_CORPORATE].extend(res)
 
+    # Cross-query run-level deduplication & static AR PDF cap
+    run_seen_urls: set = set()
+    ar_counter: List[int] = [0]
+    total_dups_dropped = 0
+
     citations_map: Dict[str, List[SourceCitation]] = {}
+    filtered_tavily_by_query: Dict[str, List[SourceCitation]] = {}
+    filtered_exa_by_query: Dict[str, List[SourceCitation]] = {}
+
     for i, (q_txt, track) in enumerate(parsed_queries):
-        t_list: List[SourceCitation] = []
+        t_raw: List[SourceCitation] = []
         t_res = tavily_results[i] if i < len(tavily_results) else []
         if isinstance(t_res, list):
-            t_list = t_res
+            t_raw = t_res
 
-        e_list: List[SourceCitation] = []
+        e_raw: List[SourceCitation] = []
         if q_txt in exa_citations_by_query:
-            e_list = exa_citations_by_query[q_txt]
-        elif track in exa_citations_by_track and exa_citations_by_track[track]:
-            e_list = exa_citations_by_track[track]
+            e_raw = exa_citations_by_query[q_txt]
+        elif not focused_exa_queries and track in exa_citations_by_track and exa_citations_by_track[track]:
+            e_raw = exa_citations_by_track[track]
+
+        t_list, d_t = _filter_and_deduplicate_citations(
+            t_raw, seen_urls=run_seen_urls, ar_counter=ar_counter, limit=max_results
+        )
+        e_list, d_e = _filter_and_deduplicate_citations(
+            e_raw, seen_urls=run_seen_urls, ar_counter=ar_counter, limit=max_results
+        )
+        total_dups_dropped += d_t + d_e
+        filtered_tavily_by_query[q_txt] = t_list
+        filtered_exa_by_query[q_txt] = e_list
 
         # Interleave Tavily and Exa results per query: [tavily_0, exa_0, tavily_1, exa_1, ...]
         interleaved: List[SourceCitation] = []
@@ -652,7 +784,36 @@ async def search_dual_queries(
             if idx < len(e_list):
                 interleaved.append(e_list[idx])
 
-        citations_map[q_txt] = _deduplicate_citations(interleaved)
+        citations_map[q_txt] = interleaved
+
+    query_diagnostics: List[Dict[str, Any]] = []
+    for i, (q_txt, track) in enumerate(parsed_queries):
+        t_res = tavily_results[i] if i < len(tavily_results) else []
+        t_err = str(t_res) if isinstance(t_res, Exception) else None
+        t_list = filtered_tavily_by_query.get(q_txt, [])
+
+        e_err = None
+        e_list = filtered_exa_by_query.get(q_txt, [])
+
+        top_interleaved = [
+            {
+                "engine": getattr(c, "engine", "Tavily"),
+                "title": c.title,
+                "url": c.url,
+                "snippet_preview": (c.snippet[:120] + "...") if len(c.snippet or "") > 120 else (c.snippet or ""),
+            }
+            for c in citations_map.get(q_txt, [])[:3]
+        ]
+
+        query_diagnostics.append({
+            "query": q_txt,
+            "track": track,
+            "tavily_count": len(t_list),
+            "exa_count": len(e_list),
+            "tavily_error": t_err,
+            "exa_error": e_err,
+            "top_interleaved_results": top_interleaved,
+        })
 
     total_search_ms = round((time.perf_counter() - t_search_start) * 1000)
     return {
@@ -665,7 +826,10 @@ async def search_dual_queries(
             "total_search_ms": total_search_ms,
             "tavily_queries_count": len(parsed_queries) if resolved_tavily else 0,
             "exa_queries_count": len(target_exa_queries) if resolved_exa else 0,
+            "duplicates_or_noise_dropped": total_dups_dropped,
+            "static_ar_pdfs_retained": ar_counter[0],
         },
+        "query_diagnostics": query_diagnostics,
     }
 
 
@@ -730,28 +894,19 @@ async def search_quirks(
         empty_map = {q.search_query: [] for q in quirks if q.search_query}
         return (empty_map, {"engines_used": [], "errors": list(error_collector or [msg]), "search_metrics": {}}) if return_meta else empty_map
 
-    # Build 3-track queries for each quirk
-    quirk_query_specs: List[Tuple[QuirkItem, List[Tuple[str, str]]]] = []
-    all_flat_specs: List[Tuple[str, str]] = []
+    # Build single-track category-routed queries (1 query per quirk, capped at <= 7)
+    quirk_routed_map: List[Tuple[QuirkItem, str]] = []
+    unique_specs: List[Tuple[str, str]] = []
+    seen_queries = set()
 
     for q in quirks:
         if not q.search_query:
             continue
-        track_queries = generate_3track_queries(q)
-        specs = [(q.search_query, TRACK_CORPORATE)] + track_queries
-        quirk_query_specs.append((q, specs))
-        all_flat_specs.extend(specs)
-
-    # Unique query specs to prevent duplicate API requests
-    unique_specs: List[Tuple[str, str]] = []
-    seen_queries = set()
-    for q_txt, track in all_flat_specs:
-        if q_txt not in seen_queries:
-            seen_queries.add(q_txt)
-            unique_specs.append((q_txt, track))
-
-    # Focused Exa queries capped at 3-4 to avoid rate limits & SSL exhaustion
-    focused_exa = select_focused_exa_queries(quirks, max_exa_queries=4) if resolved_exa else []
+        routed_q, track = route_single_track_query(q)
+        quirk_routed_map.append((q, routed_q))
+        if routed_q not in seen_queries and len(unique_specs) < MAX_STAGE2_QUERIES:
+            seen_queries.add(routed_q)
+            unique_specs.append((routed_q, track))
 
     dual_res = await search_dual_queries(
         queries=unique_specs,
@@ -761,23 +916,21 @@ async def search_quirks(
         exclude_domains=exclude_domains,
         error_collector=error_collector,
         start_published_date=start_published_date,
-        focused_exa_queries=focused_exa,
+        focused_exa_queries=unique_specs if resolved_exa else [],
     )
     query_citations_map = dual_res.get("results", {})
 
-    # Combine citations per quirk across its 3 tracks
+    # Map citations back to each quirk's original Stage 1 search_query
     quirk_results: Dict[str, List[SourceCitation]] = {}
-    for q, specs in quirk_query_specs:
-        all_q_citations: List[SourceCitation] = []
-        for q_txt, _ in specs:
-            all_q_citations.extend(query_citations_map.get(q_txt, []))
-        quirk_results[q.search_query] = _deduplicate_citations(all_q_citations)
+    for q, routed_q in quirk_routed_map:
+        quirk_results[q.search_query] = list(query_citations_map.get(routed_q, []))
 
     if return_meta:
         meta = {
             "engines_used": dual_res.get("engines_used", []),
             "errors": dual_res.get("errors", []),
             "search_metrics": dual_res.get("search_metrics", {}),
+            "query_diagnostics": dual_res.get("query_diagnostics", []),
         }
         return quirk_results, meta
     return quirk_results

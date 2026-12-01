@@ -146,10 +146,10 @@ class QuirkItem(BaseModel):
             if _re.search(_re.escape(term), cleaned, flags=_re.IGNORECASE):
                 raise ValueError(f"search_query must not contain internal jargon: '{term}'")
 
-        # Check word count
+        # Check word count (<= 14 words)
         words = cleaned.split()
-        if len(words) < 6 or len(words) > 12:
-            raise ValueError(f"search_query must be 6–12 words (got {len(words)}: '{cleaned}')")
+        if len(words) < 5 or len(words) > 14:
+            raise ValueError(f"search_query must be 5–14 words (got {len(words)}: '{cleaned}')")
 
         return cleaned
 
@@ -227,8 +227,8 @@ class QuirkReport(BaseModel):
                     sq = f"{sq} India"
 
                 words = sq.split()
-                if len(words) > 12:
-                    words = words[:12]
+                if len(words) > 14:
+                    words = words[:14]
                     sq = " ".join(words)
                 elif len(words) < 6:
                     pad = ["catalyst", "earnings", "growth", "operations", "market"]
@@ -237,7 +237,7 @@ class QuirkReport(BaseModel):
                             break
                         if p.lower() not in [w.lower() for w in words]:
                             words.append(p)
-                    sq = " ".join(words[:12])
+                    sq = " ".join(words[:14])
                 q_copy["search_query"] = sq
 
             sanitized_list.append(q_copy)
@@ -552,25 +552,40 @@ You MUST output EXACTLY one quirk object in the 'quirks' list for every item pre
   • NEVER drop, skip, or re-order any item from 'priority_quirks'.
 
 ═══════════════════════════════════════════
-DATE-ANCHORED SEARCH QUERY HYGIENE (CRITICAL)
+INDIAN FISCAL YEAR CONVERSION RULES (CRITICAL)
 ═══════════════════════════════════════════
-1. Every search_query MUST include 'India' AND the clean company name (e.g. 'ITC Limited India', 'Bajaj Auto India', 'Hero MotoCorp India', 'HDFC Bank India').
-2. Every query MUST anchor to the natural financial catalyst or timeframe:
-   - Regime Shift (Rally): '{Company} India stock rally {Inflection Year} earnings growth drivers'
-   - Regime Shift (Underperformance): '{Company} India stock underperformance {Inflection Year} margin pressure'
-   - Pair Cycle Inflection: '{Primary Company} vs {Secondary Company} stock performance India'
-   - Benchmark Cycle Inflection: '{Company} India stock outperformance underperformance Nifty earnings'
-   - EPS Divergence: '{Company} India FY {Year} exceptional item OR accounting adjustment net profit'
-   - Margin / Operating Leverage: '{Company} India operating margin {expansion|compression} FY25 FY26'
-   - Share Dilution / Buyback: '{Company} India {merger dilution|share buyback} {Fiscal Year}'
-   - Price Surge: '{Company} shares jump {Month} {Year}'
-   - Price Selloff: '{Company} shares fall {Month} {Year}'
-3. STRICTLY BANNED in search_query:
+Indian Fiscal Years run April 1 to March 31:
+  • Q1 FY25 = Apr–Jun 2024
+  • Q2 FY25 = Jul–Sep 2024
+  • Q3 FY25 = Oct–Dec 2024
+  • Q4 FY25 = Jan–Mar 2025
+  (Similarly, FY23 = Apr 2022–Mar 2023, FY24 = Apr 2023–Mar 2024, FY26 = Apr 2025–Mar 2026.)
+Always preserve the exact 'date_or_period' from Stage 0 (e.g. Q1 FY24, Q4 FY23, FY25, FY23–FY25). NEVER drop historical periods or substitute the current year when searching.
+
+═══════════════════════════════════════════
+DATE-ANCHORED & POLARITY-ALIGNED SEARCH HYGIENE
+═══════════════════════════════════════════
+1. Every search_query MUST include 'India' AND the clean company name wrapped in double quotes (e.g. '"ITC Limited" India', '"Titan Company" India', '"HDFC Bank" India', '"Divis Laboratories" India').
+2. Match query sentiment STRICTLY to Stage 0 signal direction (POLARITY RULE):
+   • Positive signals (Operating Leverage Expansion, Margin Expansion, Re-rating / Rally, Surge, Breakout, Buyback): query positive fundamental drivers (e.g. 'operating margin expansion', 'earnings growth drivers', 'capacity expansion'). NEVER query negative terms like 'margin pressure', 'selloff', or 'decline' for an expansion/re-rating signal.
+   • Negative signals (Margin Compression Drag, Contraction, De-rating, Deceleration, Selloff / Drawdown): query negative drivers (e.g. 'margin pressure', 'earnings decline', 'headwinds').
+3. Every query MUST preserve the exact timeframe/fiscal period from Stage 0:
+   - Regime Shift (Rally): '"{Company}" India {Inflection Period} earnings growth drivers'
+   - Regime Shift (Underperformance): '"{Company}" India {Inflection Period} margin pressure headwinds'
+   - Pair Cycle Inflection: '"{Primary Company}" vs "{Secondary Company}" India {Period} market share'
+   - Benchmark Cycle Inflection: '"{Company}" India {Period} stock outperformance sector drivers'
+   - EPS Divergence: '"{Company}" India {Fiscal Period} exceptional item net profit results'
+   - Margin / Operating Leverage (Expansion): '"{Company}" India {Period} operating margin expansion EBITDA growth'
+   - Margin / PAT Contraction: '"{Company}" India {Period} operating margin contraction net profit decline'
+   - Share Dilution / Buyback: '"{Company}" India {Fiscal Period} {merger dilution|share buyback}'
+   - Price Surge: '"{Company}" India shares jump {Month} {Year}'
+   - Price Selloff: '"{Company}" India shares fall {Month} {Year}'
+4. STRICTLY BANNED in search_query:
    - Robotic phrases: 'surge news catalyst', 'selloff news catalyst'.
    - Generic valuation terms: 'PE ratio', 'P/E ratio', 'fair value', 'valuation multiple', 'stock price', 'price target'.
    - Raw exchange tickers: ITC.NS, BAJAJ-AUTO.NS, HEROMOTOCO.NS, ^NSEI, .BO, etc.
    - Internal report jargon: RelVal, Base100, Cycle 1, Cycle 4, pair_price_multiplier, etc.
-4. Word count MUST be 6 to 12 words.
+5. Word count MUST be 6 to 12 words (strictly <= 14 words).
 
 ═══════════════════════════════════════════
 OUTPUT FORMAT
@@ -662,6 +677,7 @@ def detect_quirks(
         max_tokens=3000,
         call_name="quirk_stage1_detect",
         extra_body=extra_body,
+        reasoning_effort="none",
     )
     return result
 
@@ -686,29 +702,30 @@ EDITORIAL POLISH & HIGH-IMPACT STANDARDS (CRITICAL)
    • Synthesize the overarching dynamic (e.g. margin transformation, scale advantage, capital allocation inflection).
    • Do NOT list or repeat individual card numbers or metrics.
 
-2. CARD 'market_rationale':
+2. CARD 'market_rationale' (BREADTH + DEPTH SYNTHESIS):
    • Strictly 1 to 2 high-impact sentences (MAXIMUM 45 words).
-   • Sentence 1: The exact operational, corporate, or macro catalyst from retrieved sources (e.g. hotel demerger, rural demand inflection, commodity cost deflation, merger integration).
-   • Sentence 2: The structural impact on earnings quality, margins, or relative positioning.
+   • Sentence 1 (Depth — Internal Unit Economics): Exact operational, margin, volume, or corporate catalyst from retrieved sources (e.g. hotel demerger, gross margin inflection, product mix, capacity scaling).
+   • Sentence 2 (Breadth — External/Structural Context): Transmission to structural earnings quality, sector positioning, or valuation multiple.
    • NEVER restate or paraphrase the 'data_observation' inside 'market_rationale'.
-   • If snippets do not explain the quirk, write EXACTLY: 'Insufficient public context retrieved.'
+   • If snippets do not explain the quirk for that company and timeframe, write EXACTLY: 'Insufficient public context retrieved.'
 
 3. ENTITY ATTRIBUTION RULE (CRITICAL GUARDRAIL):
-   • If a retrieved snippet is a multi-company roundup or sector summary, ONLY extract facts, subsidiaries, and metrics explicitly attributed to the target company. Never bleed another company's commentary into the target's rationale.
+   • ONLY extract facts, subsidiaries, and metrics explicitly attributed to the target Indian company.
+   • Reject and ignore foreign homonym entities or unrelated companies (e.g. 'Titan Wealth', 'FMC Corporation') or unrelated peer commentary in sector roundups. Never bleed secondary/peer commentary into the primary company or vice versa.
 
-4. TEMPORAL ACCURACY & YEAR-MATCH GUARDRAIL (MANDATORY):
-   • If a quirk is anchored to a specific date, quarter, or year (e.g., April 2022, January 2021, FY 2025, Q1 FY24), you MUST verify that the retrieved source snippet actually discusses that same timeframe/event.
-   • NEVER attribute a corporate action from a different year (e.g., a 2024 buyback or 2026 earnings) to an earlier date.
-   • If no retrieved snippet matches the event's timeframe, set confidence to 'Insufficient Context' and market_rationale to 'Insufficient public context retrieved.'
+4. TEMPORAL ISOLATION & FISCAL YEAR GUARDRAIL (MANDATORY):
+   • Indian FY runs Apr 1 – Mar 31 (Q1 FY25 = Apr–Jun 2024, Q4 FY25 = Jan–Mar 2025, FY23 = Apr 2022–Mar 2023).
+   • NEVER attribute an event, regulatory ruling, or accounting/wage-definition change from a later fiscal year (e.g., an FY26 wage definition change or 2025 buyback) to an earlier period (e.g., FY23).
+   • If no period-matched evidence exists for the quirk's timeframe, set confidence to 'Insufficient Context' and market_rationale to 'Insufficient public context retrieved.' Do NOT fill gaps from parametric memory.
 
 5. CLEAN ENGLISH ONLY (ZERO JARGON / ZERO LATEX):
    • STRICTLY PROHIBITED: Raw JSON / snake_case field names (e.g. ttm_pe_vs_median_pct, net_income_cr, q4_ttm_eps, eps_premium_over_price, cagr_10y_pct). Use natural financial terms (e.g. 'TTM P/E vs median', 'Net income', 'Q4 TTM EPS').
-   • STRICTLY PROHIBITED: LaTeX math formatting (e.g. $P/E$, $...$). Write plain text P/E.
+   • STRICTLY PROHIBITED: LaTeX math delimiters around metrics (never wrap P/E in dollar signs). Write plain text P/E.
 
-6. CONFIDENCE & GROUNDING:
-   • High: Retrieved sources explicitly cite and confirm the corporate/fundamental catalyst for the matching timeframe.
-   • Medium: Retrieved sources provide general industry context or partial operational explanation.
-   • Insufficient Context: Sources are irrelevant, absent, or from a mismatched year.
+6. STRICT 3-TIER CONFIDENCE RUBRIC:
+   • High: Retrieved snippet explicitly matches BOTH the target company AND exact fiscal period/event catalyst.
+   • Medium: Target company matches, but evidence is from an adjacent period or provides indirect operational/industry commentary.
+   • Insufficient Context: Snippets are off-year, generic, absent, or relate to another/foreign company. Never hallucinate from memory.
 
 7. CHART OVERLAY ANCHOR ('chart_anchor'):
    • Each quirk MUST provide a 'chart_anchor' object:
@@ -873,6 +890,11 @@ def synthesize_context(
         analysis.title = _clean_editorial_text(analysis.title)
         analysis.data_observation = _clean_editorial_text(analysis.data_observation)
         analysis.market_rationale = _clean_editorial_text(analysis.market_rationale)
+        if analysis.impact_metrics and isinstance(analysis.impact_metrics, dict):
+            analysis.impact_metrics = {
+                _clean_editorial_text(str(k)): _clean_editorial_text(str(v))
+                for k, v in analysis.impact_metrics.items()
+            }
 
     # Ensure source citations and categories are correctly anchored to Stage 1
     query_by_title = {q.title.lower(): q.search_query for q in stage1_report.quirks}

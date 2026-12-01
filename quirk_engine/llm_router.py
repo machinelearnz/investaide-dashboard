@@ -180,7 +180,9 @@ def analyse_document(
     run_dir: Any = None,
     extra_body: Optional[dict] = None,
     provider: Optional[str] = None,
-) -> BaseModel:
+    return_meta: bool = False,
+    reasoning_effort: Optional[str] = None,
+) -> Any:
     call_tag = call_name or schema_class.__name__
     resolved_model = _resolve_model(api_key, requested_model=model, provider=provider)
     effective_api_key = (
@@ -255,6 +257,8 @@ def analyse_document(
             )
             if extra_body:
                 call_kwargs["extra_body"] = extra_body
+            if reasoning_effort is not None:
+                call_kwargs["reasoning_effort"] = reasoning_effort
 
             response = litellm.completion(**call_kwargs)
             break
@@ -275,6 +279,7 @@ def analyse_document(
         )
 
     raw_json = _extract_json_from_response(response)
+    was_repaired = False
     try:
         parsed_data = json.loads(raw_json)
     except Exception as exc:
@@ -282,6 +287,7 @@ def analyse_document(
         try:
             import json_repair
             parsed_data = json_repair.loads(raw_json)
+            was_repaired = True
             logger.info("Successfully recovered JSON for %s using json_repair", call_tag)
         except Exception as repair_exc:
             logger.error("json_repair also failed for %s: %s", call_tag, repair_exc)
@@ -298,4 +304,12 @@ def analyse_document(
                         break
 
     # Validate against Pydantic schema
-    return schema_class.model_validate(parsed_data)
+    validated = schema_class.model_validate(parsed_data)
+    try:
+        object.__setattr__(validated, "_json_repaired", was_repaired)
+    except Exception:
+        pass
+
+    if return_meta:
+        return validated, {"json_repaired": was_repaired}
+    return validated

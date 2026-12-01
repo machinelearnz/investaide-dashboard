@@ -112,6 +112,17 @@ def preprocess_investaide_json(
             eps_divergence["secondary"] = _eps_divergence_flags(fin_sec, q_secondary)
 
     # ------------------------------------------------------------------
+    # 3b. Annual PAT Swings (>= 35% YoY surge or contraction)
+    # ------------------------------------------------------------------
+    annual_pat_swings: dict = {}
+    if fin_primary:
+        annual_pat_swings["primary"] = _annual_pat_swing_flags(fin_primary)
+    if mode == "pair":
+        fin_sec = financials.get("secondary") or []
+        if fin_sec:
+            annual_pat_swings["secondary"] = _annual_pat_swing_flags(fin_sec)
+
+    # ------------------------------------------------------------------
     # 4. Capital allocation (share count trend)
     # ------------------------------------------------------------------
     share_count: dict = {}
@@ -196,6 +207,7 @@ def preprocess_investaide_json(
     auto_flags: dict = {
         "valuation_gaps": valuation_gaps,
         "exceptional_item_flags": exceptional_flags,
+        "annual_pat_swings": annual_pat_swings,
         "eps_divergence_flags": eps_divergence,
         "share_count_change": share_count,
         "cycle_inflections": cycle_inflections,
@@ -394,6 +406,57 @@ def _eps_divergence_flags(fin_rows: list, quarterly_rows: list) -> list:
     return flags
 
 
+def _annual_pat_swing_flags(fin_rows: list) -> list:
+    """
+    Scan consecutive fiscal years in annual_financials_4y and flag any
+    single-year YoY change of >= 35% (surge or contraction) in net_income_cr or basic_eps.
+    """
+    if not fin_rows or len(fin_rows) < 2:
+        return []
+
+    def _extract_year(row: dict) -> int:
+        fy_raw = str(row.get("fiscal_year") or "")
+        m = re.search(r"(\d{2,4})", fy_raw)
+        if m:
+            val = int(m.group(1))
+            return 2000 + val if val < 100 else val
+        return 0
+
+    sorted_rows = sorted(fin_rows, key=_extract_year)
+    swings = []
+
+    for i in range(1, len(sorted_rows)):
+        prev_row = sorted_rows[i - 1]
+        curr_row = sorted_rows[i]
+
+        fy_prev = prev_row.get("fiscal_year") or f"FY {i}"
+        fy_curr = curr_row.get("fiscal_year") or f"FY {i+1}"
+        m_curr = re.search(r"(\d{2,4})", fy_curr)
+        compact_fy = f"FY{m_curr.group(1)[-2:]}" if m_curr else fy_curr
+
+        prev_pat = _safe_float(prev_row.get("net_income_cr"))
+        curr_pat = _safe_float(curr_row.get("net_income_cr"))
+        prev_eps = _safe_float(prev_row.get("basic_eps"))
+        curr_eps = _safe_float(curr_row.get("basic_eps"))
+
+        if prev_pat is not None and curr_pat is not None and abs(prev_pat) > 0:
+            pct_change = round(((curr_pat - prev_pat) / abs(prev_pat)) * 100, 1)
+            if abs(pct_change) >= 35.0:
+                direction = "surge" if pct_change > 0 else "contraction"
+                swings.append({
+                    "fiscal_year": fy_curr,
+                    "compact_fy": compact_fy,
+                    "prior_fiscal_year": fy_prev,
+                    "prior_pat_cr": prev_pat,
+                    "current_pat_cr": curr_pat,
+                    "pct_change": pct_change,
+                    "direction": direction,
+                    "prior_eps": prev_eps,
+                    "current_eps": curr_eps,
+                })
+    return swings
+
+
 def _share_count_flag(fin_rows: list) -> dict:
     """
     Compute 4-year change in basic_avg_shares_cr.
@@ -432,16 +495,45 @@ def _share_count_flag(fin_rows: list) -> dict:
     }
 
 
+def _cycle_trading_days(cycle: dict) -> int | None:
+    """Estimate trading days (Mon-Fri) in a cycle from explicit trading_days or start_date/end_date."""
+    if cycle.get("trading_days") is not None:
+        try:
+            return int(cycle["trading_days"])
+        except (TypeError, ValueError):
+            pass
+    sd_raw = cycle.get("start_date")
+    ed_raw = cycle.get("end_date")
+    if not sd_raw or not ed_raw:
+        return None
+    try:
+        from datetime import date, timedelta
+        sd = date.fromisoformat(str(sd_raw)[:10])
+        ed = date.fromisoformat(str(ed_raw)[:10])
+        if ed < sd:
+            return 0
+        total_days = (ed - sd).days + 1
+        return sum(1 for k in range(total_days) if (sd + timedelta(days=k)).weekday() < 5)
+    except Exception:
+        return None
+
+
 def _cycle_inflections(cycles: list, mode: str) -> list[dict]:
     """
-    Scan cycle_performance across distinct cycles (excluding 'Full Period').
+    Scan cycle_performance across distinct cycles (excluding 'Full Period' and
+    stub cycles shorter than 30 trading days).
     Flag whenever a security flips from underperforming to outperforming
     (or vice versa) vs. the benchmark (or peer in pair mode).
     """
-    valid_cycles = [
-        c for c in cycles
-        if (c.get("phase") or "").strip().lower() != "full period"
-    ]
+    valid_cycles = []
+    for c in cycles:
+        if (c.get("phase") or "").strip().lower() == "full period":
+            continue
+        td = _cycle_trading_days(c)
+        if td is not None and td < 30:
+            continue
+        valid_cycles.append(c)
+
     if len(valid_cycles) < 2:
         return []
 
@@ -470,6 +562,8 @@ def _cycle_inflections(cycles: list, mode: str) -> list[dict]:
                     "vs": "benchmark",
                     "from_cycle": c1.get("phase", f"Cycle {i+1}"),
                     "to_cycle": c2.get("phase", f"Cycle {i+2}"),
+                    "to_start_date": c2.get("start_date"),
+                    "to_end_date": c2.get("end_date"),
                     "from_spread_pct": spread1,
                     "to_spread_pct": spread2,
                     "inflection": direction,
@@ -501,6 +595,8 @@ def _cycle_inflections(cycles: list, mode: str) -> list[dict]:
                         "vs": "benchmark",
                         "from_cycle": c1.get("phase", f"Cycle {i+1}"),
                         "to_cycle": c2.get("phase", f"Cycle {i+2}"),
+                        "to_start_date": c2.get("start_date"),
+                        "to_end_date": c2.get("end_date"),
                         "from_spread_pct": spread1,
                         "to_spread_pct": spread2,
                         "inflection": direction,
@@ -521,6 +617,8 @@ def _cycle_inflections(cycles: list, mode: str) -> list[dict]:
                         "vs": "secondary",
                         "from_cycle": c1.get("phase", f"Cycle {i+1}"),
                         "to_cycle": c2.get("phase", f"Cycle {i+2}"),
+                        "to_start_date": c2.get("start_date"),
+                        "to_end_date": c2.get("end_date"),
                         "from_spread_pct": spread1,
                         "to_spread_pct": spread2,
                         "inflection": direction,
@@ -1170,6 +1268,30 @@ def _build_priority_quirks(
                 "raw_signal": item,
             })
 
+    # 1b2. Annual PAT Swings (>= 35% YoY surge or contraction) — Score 95
+    for sec in sec_keys:
+        cname = _clean_company_name(primary_name if sec == "primary" else (secondary_name or "Secondary"))
+        for item in (auto_flags.get("annual_pat_swings") or {}).get(sec, []):
+            fy = item.get("compact_fy") or item.get("fiscal_year", "Recent FY")
+            p_pat = item.get("prior_pat_cr")
+            c_pat = item.get("current_pat_cr")
+            pct = item.get("pct_change", 0)
+            direction = item.get("direction", "contraction")
+            dir_title = "Surge" if direction == "surge" else "Contraction"
+
+            candidates.append({
+                "title": f"{cname}: Annual PAT {dir_title} of {pct:+.1f}% in {fy}",
+                "category": "Margin / Exceptional Item",
+                "security": sec,
+                "severity_tier": 1,
+                "score": 95.0,
+                "data_observation": f"In {fy}, net profit (PAT) moved from ₹{p_pat:,.1f} Cr to ₹{c_pat:,.1f} Cr ({pct:+.1f}% YoY), marking a material annual earnings {direction}.",
+                "research_question": f"What operational headwinds, margin pressures, or exceptional provisions drove the {pct:+.1f}% PAT {direction} for {cname} in {fy}?",
+                "suggested_query": _make_search_query(cname, fy, f"net profit {'decline margin pressure' if pct < 0 else 'earnings growth drivers'}"),
+                "date_or_period": fy,
+                "raw_signal": item,
+            })
+
     # 1c. Revenue vs PAT Divergence (Operating Leverage Expansion or Margin Compression Drag) — Score 94
     for sec in sec_keys:
         cname = _clean_company_name(primary_name if sec == "primary" else (secondary_name or "Secondary"))
@@ -1304,10 +1426,50 @@ def _build_priority_quirks(
     # 2. TIER 2 CANDIDATES (75 - 88)
     # ═════════════════════════════════════════════════════════════════
 
-    # 2a. Annual vs Q4 TTM EPS Divergence > 25% — Score 84
+    # 2a. Annual vs Q4 TTM EPS Divergence > 25% — Score 86 (consolidated 2+ years) / 84 (single)
     for sec in sec_keys:
         cname = _clean_company_name(primary_name if sec == "primary" else (secondary_name or "Secondary"))
-        for item in (auto_flags.get("eps_divergence_flags") or {}).get(sec, []):
+        div_items = (auto_flags.get("eps_divergence_flags") or {}).get(sec, [])
+        if not div_items:
+            continue
+
+        if len(div_items) >= 2:
+            # Group into one single consolidated quirk ordered chronologically
+            def _fy_sort_num(x: dict) -> int:
+                m = re.search(r"(\d{2,4})", str(x.get("fiscal_year", "")))
+                if not m:
+                    return 0
+                yr = int(m.group(1))
+                return 2000 + yr if yr < 100 else yr
+
+            sorted_items = sorted(div_items, key=_fy_sort_num)
+            fy_compacts = []
+            div_pcts = []
+            for it in sorted_items:
+                raw_fy = str(it.get("fiscal_year", ""))
+                m = re.search(r"(\d{2,4})", raw_fy)
+                fy_compacts.append(f"FY{m.group(1)[-2:]}" if m else raw_fy)
+                if it.get("divergence_pct") is not None:
+                    div_pcts.append(round(float(it["divergence_pct"])))
+
+            period_str = f"{fy_compacts[0]}–{fy_compacts[-1]}"
+            div_range_str = f"{min(div_pcts)}%–{max(div_pcts)}%" if div_pcts else "50%+"
+            detail_examples = ", ".join(f"{fy_compacts[i]}: {div_pcts[i]}%" for i in range(min(3, len(div_pcts))))
+
+            candidates.append({
+                "title": f"{cname}: Recurring Annual vs. Q4 TTM EPS Divergence ({period_str}, {div_range_str})",
+                "category": "Margin / Exceptional Item",
+                "security": sec,
+                "severity_tier": 2,
+                "score": 86.0,
+                "data_observation": f"Across {period_str}, reported annual basic EPS diverged persistently from reported Q4 TTM EPS by {div_range_str} ({detail_examples}), indicating recurring year-end adjustments, non-operating provisions, or seasonality.",
+                "research_question": f"What recurring accounting adjustments, project provisions, or seasonality explain the persistent EPS divergence across {period_str} for {cname}?",
+                "suggested_query": f"{cname} India {period_str} exceptional item accounting adjustments net profit",
+                "date_or_period": period_str,
+                "raw_signal": sorted_items,
+            })
+        else:
+            item = div_items[0]
             fy = item.get("fiscal_year", "Recent FY")
             ann_eps = item.get("annual_basic_eps")
             q4_eps = item.get("q4_ttm_eps")
@@ -1352,6 +1514,13 @@ def _build_priority_quirks(
         max_cycle_num = max(cycle_nums) if cycle_nums else 2
         cycle_score = min(83.0, 75.0 + max_cycle_num * 2.0)
 
+        to_sd = c_inf.get("to_start_date")
+        to_ed = c_inf.get("to_end_date")
+        period_val = f"{to_sd} to {to_ed}" if (to_sd and to_ed) else to_c
+        yr_hint = str(to_sd)[:4] if to_sd else ""
+        if yr_hint and yr_hint not in cycle_query:
+            cycle_query = f"{cycle_query} {yr_hint}"
+
         candidates.append({
             "title": f"{cname} vs {vs_label}: Performance Inflection ({from_c} to {to_c})",
             "category": "Cycle / Beta Divergence",
@@ -1361,7 +1530,7 @@ def _build_priority_quirks(
             "data_observation": f"{cname} flipped from {s1:+.1f}% vs {vs_label} in {from_c} to {s2:+.1f}% in {to_c} ({dir_label}).",
             "research_question": f"What market or operating condition caused relative performance vs {vs_label} to flip between {from_c} and {to_c}?",
             "suggested_query": cycle_query,
-            "date_or_period": to_c,
+            "date_or_period": period_val,
             "raw_signal": c_inf,
         })
 

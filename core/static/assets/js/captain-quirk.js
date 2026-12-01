@@ -15,6 +15,36 @@
   let activeTicker = null;
   let isAnalyzing = false;
 
+  // Unified Overlay Registry (persists ledger overlays & chat pins across relayouts)
+  window.__quirkLedgerOverlays = window.__quirkLedgerOverlays || {};
+  window.__quirkChatPins = window.__quirkChatPins || [];
+  window.__quirkDebugTrace = window.__quirkDebugTrace || null;
+
+  function cleanEditorialUiText(str) {
+    if (!str) return '';
+    return String(str)
+      .replace(/\$([^$]+)\$/g, '$1')
+      .replace(/\$(P\/E|PE|EPS|EBITDA|PAT|CAGR)\b/gi, '$1')
+      .replace(/\b(P\/E|PE)\$/gi, '$1');
+  }
+
+  function getPrimaryTicker(contextOverride) {
+    const context = contextOverride || getContextData();
+    if (quirkMemo && quirkMemo.meta && quirkMemo.meta.primary_ticker) {
+      return String(quirkMemo.meta.primary_ticker).trim();
+    }
+    if (context && context.metadata) {
+      const m = context.metadata;
+      const fromSec = m.primary_security && m.primary_security.ticker;
+      if (fromSec) return String(fromSec).trim();
+      if (m.primary_ticker) return String(m.primary_ticker).trim();
+      if (m.ticker) return String(m.ticker).trim();
+    }
+    const el = document.getElementById('primary_ticker') || document.getElementById('id_stock_index');
+    if (el && el.value && el.value.trim()) return el.value.trim();
+    return activeTicker || null;
+  }
+
   function formatCompactDate(dateStr) {
     if (!dateStr) return '';
     const s = String(dateStr).trim();
@@ -96,7 +126,7 @@
     if (!container) return;
 
     // Determine current primary ticker / entity
-    const currentTicker = (context && context.metadata && (context.metadata.primary_ticker || context.metadata.ticker)) || null;
+    const currentTicker = getPrimaryTicker(context);
 
     // Check if analysis has run: either context JSON exists, subtabs nav exists, OR plotly charts exist on page
     const hasNav = !!document.querySelector('.ia-subtabs-nav-wrap');
@@ -129,8 +159,9 @@
       if (loadCard) loadCard.style.display = 'none';
       if (resArea) resArea.style.display = 'block';
 
-      // Keep floating button dot green
+      // Keep floating button dot synced
       setFloatingStatus('ready', 'Active');
+      syncFloatingBadgeWithByok();
       updateOverlayPillCount();
       return;
     }
@@ -141,6 +172,10 @@
       quirkMemo = null;
       chatHistory = [];
       eventOverlayStates = {};
+      window.__quirkLedgerOverlays = {};
+      window.__quirkChatPins = [];
+      window.__quirkDebugTrace = null;
+      window._lastQuirkDebugTrace = null;
       currentCategoryFilter = 'all';
       currentEngineFilter = 'all';
       resetChatPanes();
@@ -188,10 +223,20 @@
   }
 
   // Floating Drawer Visibility Controls
+  function isDrawerOpen() {
+    const drawer = document.getElementById('cq-floating-drawer');
+    if (!drawer) return false;
+    return drawer.classList.contains('open') ||
+           drawer.style.transform === 'translateX(0)' ||
+           drawer.style.transform === 'translateX(0px)' ||
+           drawer.style.transform === 'translateX(0%)';
+  }
+
   function openDrawer() {
     const drawer = document.getElementById('cq-floating-drawer');
     const backdrop = document.getElementById('cq-drawer-backdrop');
     if (drawer) {
+      drawer.classList.add('open');
       drawer.style.transform = 'translateX(0)';
     }
     if (backdrop) {
@@ -206,6 +251,7 @@
     const drawer = document.getElementById('cq-floating-drawer');
     const backdrop = document.getElementById('cq-drawer-backdrop');
     if (drawer) {
+      drawer.classList.remove('open');
       drawer.style.transform = 'translateX(100%)';
     }
     if (backdrop) {
@@ -213,6 +259,14 @@
       setTimeout(() => {
         backdrop.style.display = 'none';
       }, 250);
+    }
+  }
+
+  function toggleDrawer() {
+    if (isDrawerOpen()) {
+      closeDrawer();
+    } else {
+      openDrawer();
     }
   }
 
@@ -302,7 +356,24 @@
       .then((data) => {
         isAnalyzing = false;
         quirkMemo = data;
+
+        // Store debug trace globally with chat_turns array for session export
+        window.__quirkDebugTrace = data.debug_trace
+          ? { ...data.debug_trace, chat_turns: [] }
+          : { chat_turns: [] };
+        window._lastQuirkDebugTrace = window.__quirkDebugTrace;
+        const traceEl = document.getElementById('cq-debug-trace-json');
+        if (traceEl && window.__quirkDebugTrace) {
+          traceEl.textContent = JSON.stringify(window.__quirkDebugTrace, null, 2);
+        }
+        // Show debug controls if trace present
+        const debugControls = document.getElementById('cq-debug-controls');
+        if (debugControls && data.debug_trace) {
+          debugControls.style.display = 'inline-flex';
+        }
+
         setFloatingStatus('ready', 'Active');
+        syncFloatingBadgeWithByok();
 
         // Finish progress line
         if (progressLine) progressLine.style.width = '100%';
@@ -351,7 +422,7 @@
 
     // 1. Executive Summary (Inline)
     const execEl = document.getElementById('cq-executive-summary');
-    if (execEl) execEl.innerText = memo.executive_summary || '';
+    if (execEl) execEl.innerText = cleanEditorialUiText(memo.executive_summary || '');
 
     // Runtime badge
     const metaEl = document.getElementById('cq-meta-runtime');
@@ -382,8 +453,9 @@
     const datedCandidateIndices = [];
     quirks.forEach((q, idx) => {
       const anchor = q.chart_anchor;
-      const hasDate = (anchor && (anchor.start_date || anchor.short_label)) || (q.date_range && q.date_range[0]);
-      if (hasDate) {
+      const hasExplicitDate = (anchor && (anchor.start_date || anchor.short_label)) || (q.date_range && q.date_range[0]) || q.date_or_period;
+      const hasTextWithDate = /(?:Q[1-4]\s*FY\s*\d{2,4}|FY\s*\d{2,4}|\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s*20\d{2}\b|\b20\d{2}\b|recent)/i.test(`${q.title || ''} ${q.data_observation || ''}`);
+      if (hasExplicitDate || hasTextWithDate) {
         datedCandidateIndices.push(idx);
       }
     });
@@ -564,8 +636,8 @@
 
           <!-- Col 3: Quantitative Signal -->
           <td style="padding: 12px 14px; vertical-align: top; border-bottom: 1px solid rgba(255, 255, 255, 0.06);">
-            <div class="mb-1" style="color: #F1F5F9; font-weight: 600; font-size: 0.82rem; line-height: 1.35;">${q.title}</div>
-            <p class="mb-1" style="color: #94A3B8; font-size: 0.78rem; line-height: 1.4;">${q.data_observation}</p>
+            <div class="mb-1" style="color: #F1F5F9; font-weight: 600; font-size: 0.82rem; line-height: 1.35;">${cleanEditorialUiText(q.title)}</div>
+            <p class="mb-1" style="color: #94A3B8; font-size: 0.78rem; line-height: 1.4;">${cleanEditorialUiText(q.data_observation)}</p>
             ${impactMetricsHtml}
           </td>
 
@@ -575,7 +647,7 @@
               <span style="font-size: 0.68rem; color: #10B981; text-transform: uppercase; font-weight: 700; letter-spacing: 0.5px;">Catalyst & Context</span>
               ${rowEnginesHtml}
             </div>
-            <p class="mb-1" style="color: #E2E8F0; font-size: 0.8rem; line-height: 1.42;">${q.market_rationale}</p>
+            <p class="mb-1" style="color: #E2E8F0; font-size: 0.8rem; line-height: 1.42;">${cleanEditorialUiText(q.market_rationale)}</p>
             ${sourcesHtml}
           </td>
 
@@ -666,7 +738,26 @@
         return res.json();
       })
       .then((data) => {
-        appendChatBubble('assistant', data.answer, data.citations, data.chart_anchor);
+        if (!window.__quirkDebugTrace) {
+          window.__quirkDebugTrace = { chat_turns: [] };
+        }
+        if (!Array.isArray(window.__quirkDebugTrace.chat_turns)) {
+          window.__quirkDebugTrace.chat_turns = [];
+        }
+        if (data.debug_trace) {
+          const turnObj = {
+            ...data.debug_trace,
+            turn_index: window.__quirkDebugTrace.chat_turns.length + 1
+          };
+          window.__quirkDebugTrace.chat_turns.push(turnObj);
+        }
+        window._lastQuirkDebugTrace = window.__quirkDebugTrace;
+        const traceEl = document.getElementById('cq-debug-trace-json');
+        if (traceEl && window.__quirkDebugTrace) {
+          traceEl.textContent = JSON.stringify(window.__quirkDebugTrace, null, 2);
+        }
+
+        appendChatBubble('assistant', data.answer, data.citations, data.chart_anchor, data.debug_trace);
         chatHistory.push({ role: 'user', content: question });
         chatHistory.push({ role: 'assistant', content: data.answer });
         if (chatHistory.length > 6) chatHistory = chatHistory.slice(-6);
@@ -698,7 +789,21 @@
     document.querySelectorAll('.' + typingId).forEach(el => el.remove());
   }
 
-  function appendChatBubble(role, text, citations, chartAnchor) {
+  function appendChatBubble(role, text, citations, chartAnchor, debugTrace) {
+    let pinSucceeded = false;
+    let pinnedPinId = null;
+    if (role !== 'user' && chartAnchor && (chartAnchor.anchor_date || chartAnchor.start_date)) {
+      const resPin = pinChatOverlay(chartAnchor, { scrollToChart: false });
+      if (resPin === true) {
+        pinSucceeded = true;
+        if (window.__quirkChatPins && window.__quirkChatPins.length > 0) {
+          pinnedPinId = window.__quirkChatPins[window.__quirkChatPins.length - 1].id;
+        }
+      }
+    }
+
+    const cleanMsgText = cleanEditorialUiText(text);
+
     ['cq-chat-history', 'cq-drawer-chat-history'].forEach(paneId => {
       const historyPane = document.getElementById(paneId);
       if (!historyPane) return;
@@ -710,7 +815,7 @@
         wrap.style.justifyContent = 'flex-end';
         wrap.innerHTML = `
           <div style="background: #0E8CE4; color: #FFFFFF; border-radius: 8px; padding: 8px 13px; font-size: 0.82rem; max-width: 82%; line-height: 1.45;">
-            ${text}
+            ${cleanMsgText}
           </div>
         `;
       } else {
@@ -720,21 +825,54 @@
             <div class="mt-2 pt-2 border-top border-secondary" style="font-size: 0.72rem; color: #94A3B8;">
               <b>Grounded Sources:</b>
               ${citations.map(c => {
-                const isExa = (c.source_engine || '').includes('Exa');
+                const isExa = (c.source_engine || c.engine || '').includes('Exa');
                 const badge = isExa ? '<span style="font-size:0.6rem; color:#c084fc; background:rgba(168,85,247,0.15); border:1px solid rgba(168,85,247,0.4); padding:1px 4px; border-radius:3px; margin-left:3px;">Exa</span>' : '<span style="font-size:0.6rem; color:#38bdf8; background:rgba(56,189,248,0.15); border:1px solid rgba(56,189,248,0.4); padding:1px 4px; border-radius:3px; margin-left:3px;">Tavily</span>';
-                return `<a href="${c.url}" target="_blank" style="color: #38BDF8; margin-left: 5px;">${c.title}</a>${badge}`;
+                return `<a href="${c.url}" target="_blank" rel="noopener noreferrer" style="color: #38BDF8; margin-left: 5px;">${c.title}</a>${badge}`;
               }).join(', ')}
             </div>
           `;
         }
 
         let pinHtml = '';
-        if (chartAnchor && (chartAnchor.start_date || chartAnchor.short_label)) {
+        const anchorLbl = (chartAnchor && (chartAnchor.label || chartAnchor.short_label)) || 'Event';
+        if (pinSucceeded) {
           pinHtml = `
             <div class="mt-2 pt-2 border-top border-secondary d-flex align-items-center justify-content-between flex-wrap" style="gap: 6px;">
-              <button type="button" class="btn btn-sm btn-pin-chart d-inline-flex align-items-center gap-1" style="background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.35); color: #38BDF8; font-size: 0.72rem; padding: 3px 8px; border-radius: 6px; cursor: pointer; transition: all 0.2s;" onmouseover="this.style.background='rgba(56, 189, 248, 0.25)'" onmouseout="this.style.background='rgba(56, 189, 248, 0.12)'">
-                <span>📌 Pin to Chart (${chartAnchor.short_label || 'Event'})</span>
+              <button type="button" class="btn btn-sm btn-pin-chart d-inline-flex align-items-center gap-1" style="background: rgba(16, 185, 129, 0.2); border: 1px solid #10B981; color: #10B981; font-size: 0.72rem; padding: 3px 8px; border-radius: 6px; cursor: pointer; transition: all 0.2s;">
+                <span>✓ Pinned to Chart${pinnedPinId ? ' (' + pinnedPinId + ')' : ''} (View ↑)</span>
               </button>
+            </div>
+          `;
+        } else if (chartAnchor || debugTrace) {
+          pinHtml = `
+            <div class="mt-2 pt-2 border-top border-secondary d-flex align-items-center flex-wrap" style="gap: 6px;">
+              <span class="badge" style="background: rgba(100, 116, 139, 0.14); border: 1px solid rgba(100, 116, 139, 0.3); color: #94A3B8; font-size: 0.68rem; padding: 3px 8px; border-radius: 6px; font-weight: 500;" title="${chartAnchor ? 'Requested anchor (' + anchorLbl + ') fell outside plotted trading dates' : 'Conceptual or multi-period response'}">
+                No single date anchor
+              </span>
+            </div>
+          `;
+        }
+
+        // Debug Query Trace toggle (assistant messages only, hidden in print)
+        let debugHtml = '';
+        if (debugTrace) {
+          const traceId = 'cq-chat-trace-' + Date.now() + '-' + paneId;
+          const path = debugTrace.resolution_path || 'context_json_only';
+          const queries = (debugTrace.search_queries || debugTrace.anchored_queries || []).map(q => `<div style="color:#94A3B8; font-size:0.68rem; margin-top:2px;">↳ ${q}</div>`).join('');
+          const tav = (debugTrace.search_diagnostics || {}).tavily_count || 0;
+          const exa = (debugTrace.search_diagnostics || {}).exa_count || 0;
+          const errs = ((debugTrace.search_diagnostics || {}).errors || []).slice(0, 2).join('; ');
+          const latSearch = (debugTrace.stage_latencies_ms || {}).search_ms || 0;
+          const latSynth = (debugTrace.stage_latencies_ms || {}).synthesis_ms || 0;
+          debugHtml = `
+            <div class="quirk-debug-controls mt-2 pt-1" style="border-top: 1px dashed rgba(100,116,139,0.3);">
+              <button type="button" onclick="document.getElementById('${traceId}').style.display = document.getElementById('${traceId}').style.display === 'none' ? 'block' : 'none'" style="background: none; border: none; color: #64748B; font-size: 0.68rem; cursor: pointer; padding: 0; text-decoration: underline dotted;">🐞 Query Trace</button>
+              <div id="${traceId}" class="quirk-debug-drawer" style="display:none; margin-top:6px; background: rgba(5,10,20,0.9); border: 1px solid rgba(100,116,139,0.3); border-radius:4px; padding:8px; font-size:0.68rem; font-family: 'JetBrains Mono', monospace; color:#94A3B8;">
+                <div><b style="color:#38BDF8;">Path:</b> ${path}</div>
+                ${queries ? `<div style="margin-top:4px;"><b style="color:#38BDF8;">Queries:</b>${queries}</div>` : ''}
+                <div style="margin-top:4px;"><b style="color:#38BDF8;">Results:</b> Tavily: ${tav}, Exa: ${exa} | Search: ${latSearch}ms, Synthesis: ${latSynth}ms</div>
+                ${errs ? `<div style="color:#F59E0B; margin-top:3px;">⚠️ ${errs}</div>` : ''}
+              </div>
             </div>
           `;
         }
@@ -742,23 +880,20 @@
         wrap.innerHTML = `
           <div style="background: #0E8CE4; color: #FFF; width: 24px; height: 24px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 0.72rem; font-weight: bold; flex-shrink: 0;">CQ</div>
           <div style="background: #131D2E; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 8px; padding: 9px 13px; color: #E2E8F0; font-size: 0.82rem; line-height: 1.5; max-width: 88%;">
-            ${text}
+            ${cleanMsgText}
             ${citHtml}
             ${pinHtml}
+            ${debugHtml}
           </div>
         `;
 
-        if (chartAnchor) {
+        if (pinSucceeded) {
           const pinBtn = wrap.querySelector('.btn-pin-chart');
           if (pinBtn) {
             pinBtn.addEventListener('click', function() {
               if (window.iaPinChatOverlay) {
-                window.iaPinChatOverlay(chartAnchor);
+                window.iaPinChatOverlay(chartAnchor, { scrollToChart: true });
               }
-              this.innerHTML = '<span>✓ Pinned to Chart</span>';
-              this.style.background = 'rgba(16, 185, 129, 0.2)';
-              this.style.borderColor = '#10B981';
-              this.style.color = '#10B981';
             });
           }
         }
@@ -773,6 +908,9 @@
   function bindCaptainQuirkEvents() {
     initCaptainQuirk();
 
+    // Initial BYOK dot sync on page load
+    syncFloatingBadgeWithByok();
+
     // Debounced Observer: Only resets if the underlying active stock ticker actually changes
     let debounceTimer = null;
     const obsTarget = document.getElementById('ia-analysis-window');
@@ -781,7 +919,7 @@
         clearTimeout(debounceTimer);
         debounceTimer = setTimeout(() => {
           const currentCtx = getContextData();
-          const currentTkr = (currentCtx && currentCtx.metadata && (currentCtx.metadata.primary_ticker || currentCtx.metadata.ticker)) || null;
+          const currentTkr = getPrimaryTicker(currentCtx);
           if (currentTkr !== activeTicker) {
             initCaptainQuirk(true);
           }
@@ -790,15 +928,53 @@
       observer.observe(obsTarget, { childList: true });
     }
 
-    // Floating Button Toggle
+    // Floating Button — Case A / B / C click handler
     const floatingBtn = document.getElementById('cq-floating-btn');
     if (floatingBtn) {
-      floatingBtn.addEventListener('click', () => {
-        const drawer = document.getElementById('cq-floating-drawer');
-        if (drawer && drawer.style.transform === 'translateX(0px)') {
-          closeDrawer();
+      floatingBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+
+        const context = getContextData();
+        const hasContext = !!(context && (context.valuation_snapshot || context.metadata));
+
+        if (!hasContext) {
+          // Case C: No ticker analyzed yet — scroll to search bar & highlight it
+          const searchForm = document.getElementById('parameters-form-card') ||
+                             document.getElementById('stock-search-group') ||
+                             document.querySelector('.ia-search-form, #ia-search-form, form[id*=search]');
+          if (searchForm) {
+            searchForm.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            searchForm.style.transition = 'box-shadow 0.3s ease';
+            searchForm.style.boxShadow = '0 0 0 3px rgba(56,189,248,0.6)';
+            setTimeout(() => { searchForm.style.boxShadow = ''; }, 2000);
+          }
+          return;
+        }
+
+        if (quirkMemo !== null) {
+          // Case B: Memo already rendered — switch to Quirk subtab, scroll to Memo & focus chat
+          if (window.iaSwitchSubTab) window.iaSwitchSubTab('quirk');
+          const memoTarget = document.getElementById('cq-results-area') || document.getElementById('captain-quirk-container');
+          if (memoTarget) {
+            const quirkContainer = document.getElementById('captain-quirk-container');
+            if (quirkContainer) quirkContainer.style.display = 'block';
+            memoTarget.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }
+          setTimeout(() => {
+            const chatInput = document.getElementById('quirk-chat-input') || document.getElementById('cq-chat-input');
+            if (chatInput) chatInput.focus();
+          }, 350);
         } else {
-          openDrawer();
+          // Case A: Context exists but Quirk not summoned yet — reveal, switch tab, scroll, summon
+          if (window.iaSwitchSubTab) window.iaSwitchSubTab('quirk');
+          const quirkContainer = document.getElementById('captain-quirk-container');
+          if (quirkContainer) {
+            quirkContainer.style.display = 'block';
+            quirkContainer.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }
+          if (!isAnalyzing) {
+            setTimeout(() => summonCaptainQuirk(), 300);
+          }
         }
       });
     }
@@ -919,15 +1095,7 @@
     const isoM = s.match(/\b(20\d{2}-\d{2}-\d{2})\b/);
     if (isoM) return isoM[1];
 
-    // 2. Fiscal Year: FY 2024, FY24, FY 26
-    const fyM = s.match(/FY\s*(\d{2,4})/i);
-    if (fyM) {
-      let yr = parseInt(fyM[1], 10);
-      if (yr < 100) yr += 2000;
-      return isStart ? `${yr - 1}-04-01` : `${yr}-03-31`;
-    }
-
-    // 3. Quarter in FY: Q1 FY24, Q4 FY2026, Q3 FY23
+    // 2. Quarter in FY: Q1 FY24, Q4 FY2026, Q3 FY23 (must precede bare FY match)
     const qM = s.match(/Q([1-4])\s*FY\s*(\d{2,4})/i);
     if (qM) {
       const qNum = parseInt(qM[1], 10);
@@ -946,6 +1114,14 @@
       }
     }
 
+    // 3. Fiscal Year: FY 2024, FY24, FY 26
+    const fyM = s.match(/FY\s*(\d{2,4})/i);
+    if (fyM) {
+      let yr = parseInt(fyM[1], 10);
+      if (yr < 100) yr += 2000;
+      return isStart ? `${yr - 1}-04-01` : `${yr}-03-31`;
+    }
+
     // 4. Month Year: March 2020, Dec 2021
     const myM = s.match(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s*(20\d{2})\b/i);
     if (myM) {
@@ -960,6 +1136,15 @@
     if (yrM) {
       const yr = yrM[1];
       return isStart ? `${yr}-01-01` : `${yr}-12-31`;
+    }
+
+    // 6. Loose "Recent" / "Recent Quarters" fallback: default to 2 years ago
+    if (/recent/i.test(s)) {
+      const d = new Date();
+      if (isStart) {
+        d.setFullYear(d.getFullYear() - 2);
+      }
+      return d.toISOString().slice(0, 10);
     }
 
     return null;
@@ -1017,9 +1202,33 @@
     const context = getContextData();
     const hasSubplots = !!(plotEl && plotEl.layout && (plotEl.layout.yaxis2 || plotEl.layout.yaxis3));
 
-    // Stagger counters to prevent overlapping pills on the same subplot
+    // Determine target subplot yref for Price (Row 1) vs Valuation (Row 2)
+    let peYref = 'y2 domain';
+    if (plotEl && plotEl.layout) {
+      if (plotEl.layout.yaxis2 && plotEl.layout.yaxis2.domain && plotEl.layout.yaxis2.domain[1] > 0.55) {
+        // row 1 has secondary y (yaxis2) in pair mode, so row 2 is yaxis3
+        peYref = 'y3 domain';
+      }
+    }
+
+    // Query chart x-axis range for boundary clamping
+    let xMin = null;
+    let xMax = null;
+    if (plotEl && plotEl.layout && plotEl.layout.xaxis && Array.isArray(plotEl.layout.xaxis.range)) {
+      xMin = plotEl.layout.xaxis.range[0];
+      xMax = plotEl.layout.xaxis.range[1];
+    }
+    const clampDate = (iso) => {
+      if (!iso) return iso;
+      if (xMin && iso < xMin) return xMin;
+      if (xMax && iso > xMax) return xMax;
+      return iso;
+    };
+
+    // Stagger counters with safe top padding to prevent overlapping pills or clipping behind headers
     let topSubplotCount = 0;
     let bottomSubplotCount = 0;
+    const staggerLevels = [0.90, 0.76, 0.62];
 
     // 1. Synthesized Quirk Analyses
     if (quirkMemo && quirkMemo.quirk_analyses && quirkMemo.quirk_analyses.length > 0) {
@@ -1040,9 +1249,7 @@
         const isValuation = cat.includes('valuation') || cat.includes('re-rating') || cat.includes('p/e') || cat.includes('multiple');
         const shortLabel = extractCatalystLabel(q, idx);
 
-        // Calculate staggered vertical coordinate (0.98, 0.86, 0.74)
         let yPos;
-        const staggerLevels = [0.98, 0.86, 0.74];
         if (isValuation) {
           yPos = staggerLevels[bottomSubplotCount % 3];
           bottomSubplotCount++;
@@ -1052,7 +1259,7 @@
         }
 
         const anchor = q.chart_anchor || {};
-        const isRange = anchor.type === 'range' || /(?:3y|4y|5y|multi-year|cagr|to fy|through|regime)/i.test(q.title + ' ' + q.data_observation);
+        const isRange = anchor.type === 'range' || /(?:3y|4y|5y|multi-year|cagr|to fy|through|regime)/i.test(`${q.title || ''} ${q.data_observation || ''}`);
         const eventId = q.event_id || `EVT-${String(idx + 1).padStart(2, '0')}`;
         let catalystClean = shortLabel;
         if (catalystClean.startsWith('#')) {
@@ -1063,36 +1270,50 @@
         }
 
         const cleanRationale = (q.market_rationale || q.data_observation || '').replace(/"/g, "'");
+        const fullQuirkText = `${q.title || ''} ${q.data_observation || ''} ${q.market_rationale || ''} ${q.date_or_period || ''}`;
 
         if (isRange) {
           // Range band: start_date to end_date
-          let startDateStr = anchor.start_date;
-          let endDateStr = anchor.end_date;
+          let startDateStr = anchor.start_date || (q.date_range && q.date_range[0]) || q.date_or_period;
+          let endDateStr = anchor.end_date || (q.date_range && q.date_range[1]);
 
           if (!startDateStr || !endDateStr) {
-            const text = `${q.title} ${q.data_observation}`;
-            const rangeM = text.match(/(?:FY\s*\d{2,4}|\b20\d{2})\s*(?:to|-|through)\s*(FY\s*\d{2,4}|\b20\d{2})/i);
+            const rangeM = fullQuirkText.match(/(?:Q[1-4]\s*FY\s*\d{2,4}|FY\s*\d{2,4}|\b20\d{2})\s*(?:to|-|–|through)\s*(?:Q[1-4]\s*FY\s*\d{2,4}|FY\s*\d{2,4}|\b20\d{2})/i);
             if (rangeM) {
-              const parts = rangeM[0].split(/(?:to|-|through)/i);
+              const parts = rangeM[0].split(/(?:to|-|–|through)/i);
               startDateStr = startDateStr || parts[0].trim();
               endDateStr = endDateStr || parts[1].trim();
-            } else {
-              startDateStr = startDateStr || q.title;
-              endDateStr = endDateStr || new Date().toISOString().slice(0, 10);
             }
+          }
+
+          if (!startDateStr) {
+            const singleM = fullQuirkText.match(/(?:Q[1-4]\s*FY\s*\d{2,4}|FY\s*\d{2,4}|\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s*20\d{2}\b|\b20\d{2}\b)/i);
+            if (singleM) {
+              startDateStr = singleM[0].trim();
+            } else {
+              startDateStr = 'Recent';
+            }
+          }
+
+          if (!endDateStr) {
+            endDateStr = new Date().toISOString().slice(0, 10);
           }
 
           const isoStart = parseDateToIso(startDateStr, true);
           const isoEnd = parseDateToIso(endDateStr, false);
 
-          if (isoStart && isoEnd && !seenItems.has(`range_${isoStart}_${isoEnd}`)) {
-            seenItems.add(`range_${isoStart}_${isoEnd}`);
+          const seenKey = `range_${eventId}_${isoStart}_${isoEnd}`;
+          if (isoStart && isoEnd && !seenItems.has(seenKey)) {
+            seenItems.add(seenKey);
 
-            // 1. Crisp vertical dotted line at start_date (onset) for EVERY active overlay
+            const clampedStart = clampDate(isoStart);
+            const clampedEnd = clampDate(isoEnd);
+
+            // 1. Crisp vertical dotted line at start_date (onset)
             shapes.push({
               type: 'line',
-              x0: isoStart,
-              x1: isoStart,
+              x0: clampedStart,
+              x1: clampedStart,
               y0: 0,
               y1: 1,
               yref: 'paper',
@@ -1104,18 +1325,21 @@
               _is_quirk_overlay: true
             });
 
-            // 2. Shaded rect between isoStart and isoEnd
-            shapes.push({
-              type: 'rect',
-              x0: isoStart,
-              x1: isoEnd,
-              y0: 0,
-              y1: 1,
-              yref: 'paper',
-              fillcolor: hexToRgba(color, 0.08),
-              line: { width: 0 },
-              _is_quirk_overlay: true
-            });
+            // 2. Only shade short spans (<= 180 days); multi-year spans (e.g. EVT-03, EVT-04) keep clean vertical onset lines
+            const spanDays = (new Date(isoEnd) - new Date(isoStart)) / 86400000;
+            if (isFinite(spanDays) && spanDays > 0 && spanDays <= 180) {
+              shapes.push({
+                type: 'rect',
+                x0: clampedStart,
+                x1: clampedEnd,
+                y0: 0,
+                y1: 1,
+                yref: 'paper',
+                fillcolor: hexToRgba(color, 0.08),
+                line: { width: 0 },
+                _is_quirk_overlay: true
+              });
+            }
 
             const compactDate = formatCompactDateRange(startDateStr, endDateStr);
             const pillText = compactDate
@@ -1123,10 +1347,11 @@
               : `⚡ ${eventId} ${catalystClean}`;
 
             annotations.push({
-              x: isoStart,
+              x: clampedStart,
               y: yPos,
-              yref: hasSubplots ? (isValuation ? 'y2 domain' : 'y domain') : 'paper',
+              yref: hasSubplots ? (isValuation ? peYref : 'y domain') : 'paper',
               xanchor: 'left',
+              yanchor: 'top',
               text: pillText,
               hovertext: `${isoStart} → ${isoEnd}: ${cleanRationale}`,
               hoverinfo: 'text',
@@ -1146,17 +1371,28 @@
           }
         } else {
           // Point catalyst: vertical line + badge
-          const dateStr = anchor.start_date || q.title || q.data_observation;
+          let dateStr = anchor.start_date || (q.date_range && q.date_range[0]) || q.date_or_period;
+          if (!dateStr) {
+            const singleM = fullQuirkText.match(/(?:Q[1-4]\s*FY\s*\d{2,4}|FY\s*\d{2,4}|\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s*20\d{2}\b|\b20\d{2}\b)/i);
+            if (singleM) {
+              dateStr = singleM[0].trim();
+            } else {
+              dateStr = 'Recent';
+            }
+          }
           const isoDate = parseDateToIso(dateStr, false);
 
-          if (isoDate && !seenItems.has(`point_${isoDate}_${shortLabel}`)) {
-            seenItems.add(`point_${isoDate}_${shortLabel}`);
+          const seenKey = `point_${eventId}_${isoDate}`;
+          if (isoDate && !seenItems.has(seenKey)) {
+            seenItems.add(seenKey);
+
+            const clampedDate = clampDate(isoDate);
 
             // Crisp vertical dotted onset line
             shapes.push({
               type: 'line',
-              x0: isoDate,
-              x1: isoDate,
+              x0: clampedDate,
+              x1: clampedDate,
               y0: 0,
               y1: 1,
               yref: 'paper',
@@ -1174,10 +1410,11 @@
               : `⚡ ${eventId} ${catalystClean}`;
 
             annotations.push({
-              x: isoDate,
+              x: clampedDate,
               y: yPos,
-              yref: hasSubplots ? (isValuation ? 'y2 domain' : 'y domain') : 'paper',
+              yref: hasSubplots ? (isValuation ? peYref : 'y domain') : 'paper',
               xanchor: 'left',
+              yanchor: 'top',
               text: pillText,
               hovertext: `${isoDate}: ${cleanRationale}`,
               hoverinfo: 'text',
@@ -1212,14 +1449,14 @@
         if (d && !seenItems.has(`regime_${d}`)) {
           seenItems.add(`regime_${d}`);
           shapes.push({
-            type: 'rect',
+            type: 'line',
             x0: d,
-            x1: new Date().toISOString().slice(0, 10),
+            x1: d,
             y0: 0,
             y1: 1,
             yref: 'paper',
-            fillcolor: 'rgba(56, 189, 248, 0.08)',
-            line: { width: 0 }
+            line: { color: '#38BDF8', width: 1.5, dash: 'dot' },
+            _is_quirk_overlay: true
           });
           annotations.push({
             x: d,
@@ -1238,87 +1475,126 @@
       }
     }
 
+    window.__quirkLedgerOverlays[targetType] = { shapes, annotations };
     return { shapes, annotations };
   }
 
-  function pinChatOverlay(anchor) {
-    if (!anchor || !window.Plotly) return;
+  function snapAnchorToPlot(anchor, plotEl) {
+    if (!anchor || !plotEl || !Array.isArray(plotEl.data)) return null;
+    const rawAnchorDate = anchor.anchor_date || anchor.start_date;
+    const isoTarget = parseDateToIso(rawAnchorDate, true);
+    if (!isoTarget) return null;
 
-    let targetCardId = 'ia-primary-stock-card';
-    if (anchor.security === 'secondary') {
-      targetCardId = 'ia-secondary-stock-card';
-    }
-
-    const card = document.getElementById(targetCardId);
-    if (!card) return;
-    const plotEl = card.querySelector('.plotly-graph-div');
-    if (!plotEl) return;
-
-    if (!plotEl._ia_baseline_shapes) {
-      plotEl._ia_baseline_shapes = (plotEl.layout && Array.isArray(plotEl.layout.shapes))
-        ? JSON.parse(JSON.stringify(plotEl.layout.shapes)) : [];
-    }
-    if (!plotEl._ia_baseline_annotations) {
-      plotEl._ia_baseline_annotations = (plotEl.layout && Array.isArray(plotEl.layout.annotations))
-        ? JSON.parse(JSON.stringify(plotEl.layout.annotations)) : [];
-    }
-
-    const isoStart = parseDateToIso(anchor.start_date, true);
-    const isoEnd = parseDateToIso(anchor.end_date || anchor.start_date, false);
-    if (!isoStart) return;
+    const targetMs = new Date(isoTarget + 'T00:00:00Z').getTime();
+    if (!isFinite(targetMs)) return null;
 
     const isPe = (anchor.target_subplot || '').toLowerCase() === 'pe';
-    const hasSubplots = !!(plotEl.layout && (plotEl.layout.yaxis2 || plotEl.layout.yaxis3));
-    const yref = hasSubplots ? (isPe ? 'y2 domain' : 'y domain') : 'paper';
-    const yPos = isPe ? 0.84 : 0.94;
-    const color = isPe ? '#38BDF8' : '#F59E0B';
-    const label = anchor.short_label || 'Pinned Event';
-
-    const currentShapes = (plotEl.layout && Array.isArray(plotEl.layout.shapes)) ? [...plotEl.layout.shapes] : [];
-    const currentAnnotations = (plotEl.layout && Array.isArray(plotEl.layout.annotations)) ? [...plotEl.layout.annotations] : [];
-
-    if (anchor.type === 'range' && isoEnd && isoEnd !== isoStart) {
-      currentShapes.push({
-        type: 'rect',
-        x0: isoStart,
-        x1: isoEnd,
-        y0: 0,
-        y1: 1,
-        yref: 'paper',
-        fillcolor: hexToRgba(color, 0.12),
-        line: { color: color, width: 1.5, dash: 'dot' },
-        _is_quirk_overlay: true
-      });
-      currentAnnotations.push({
-        x: isoStart,
-        y: yPos,
-        yref: yref,
-        xanchor: 'left',
-        text: `📌 ${label}`,
-        showarrow: false,
-        bgcolor: 'rgba(11, 16, 27, 0.95)',
-        bordercolor: color,
-        borderwidth: 1.5,
-        borderpad: 4,
-        font: { size: 10, color: '#F8FAFC', family: 'Plus Jakarta Sans, sans-serif', weight: 600 },
-        _is_quirk_overlay: true
+    let targetTrace = null;
+    if (isPe) {
+      targetTrace = plotEl.data.find(t => {
+        const nm = (t.name || '').toLowerCase();
+        return Array.isArray(t.x) && t.x.length > 0 && (nm.includes('ttm p/e') || nm.includes('p/e ratio'));
       });
     } else {
-      currentShapes.push({
+      targetTrace = plotEl.data.find(t => {
+        const nm = (t.name || '').toLowerCase();
+        const ya = t.yaxis || 'y';
+        return ya === 'y' && Array.isArray(t.x) && t.x.length > 0 &&
+          !nm.includes('bear phase') && !nm.includes('sd') && !nm.includes('median') &&
+          !nm.includes('peg') && !nm.includes('relative value');
+      });
+    }
+    if (!targetTrace) {
+      targetTrace = plotEl.data.find(t => Array.isArray(t.x) && t.x.length > 0 && Array.isArray(t.y) && t.y.length > 0);
+    }
+    if (!targetTrace || !Array.isArray(targetTrace.x) || !Array.isArray(targetTrace.y)) return null;
+
+    const traceX = targetTrace.x;
+    const traceY = targetTrace.y;
+    const yAxisShort = targetTrace.yaxis || 'y';
+    const yAxisLayoutKey = yAxisShort === 'y' ? 'yaxis' : ('yaxis' + yAxisShort.slice(1));
+    const yAxisLayout = (plotEl.layout && plotEl.layout[yAxisLayoutKey]) || {};
+    const isLog = (yAxisLayout.type === 'log');
+
+    let minMs = Infinity;
+    let maxMs = -Infinity;
+    let bestIdx = -1;
+    let bestDiff = Infinity;
+    let bestMs = targetMs;
+
+    for (let i = 0; i < traceX.length; i++) {
+      const yVal = Number(traceY[i]);
+      if (!isFinite(yVal) || (isLog && yVal <= 0)) continue;
+      const xIso = String(traceX[i]).slice(0, 10);
+      const ms = new Date(xIso + 'T00:00:00Z').getTime();
+      if (!isFinite(ms)) continue;
+      if (ms < minMs) minMs = ms;
+      if (ms > maxMs) maxMs = ms;
+      const diff = Math.abs(ms - targetMs);
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        bestIdx = i;
+        bestMs = ms;
+      }
+    }
+
+    if (bestIdx === -1 || !isFinite(minMs) || !isFinite(maxMs)) return null;
+    // Ensure target falls within reasonable range of chart history (+-90 days)
+    const maxAllowanceMs = 90 * 86400000;
+    if (targetMs < (minMs - maxAllowanceMs) || targetMs > (maxMs + maxAllowanceMs)) {
+      return null;
+    }
+
+    const rawY = Number(traceY[bestIdx]);
+    const yCoord = (isLog && rawY > 0) ? Math.log10(rawY) : rawY;
+    const snappedX = traceX[bestIdx];
+    const isoDate = String(snappedX).slice(0, 10);
+    const ratio = (maxMs > minMs) ? ((bestMs - minMs) / (maxMs - minMs)) : (bestIdx / Math.max(1, traceX.length - 1));
+    const isRightEdge = ratio >= 0.80;
+
+    return {
+      snappedX,
+      isoDate,
+      yCoord,
+      xRef: targetTrace.xaxis || 'x',
+      yRef: yAxisShort,
+      isRightEdge,
+      isPe
+    };
+  }
+
+  function buildChatPinOverlay(pin, plotEl) {
+    const snapped = snapAnchorToPlot(pin, plotEl);
+    if (!snapped) return null;
+
+    const color = snapped.isPe ? '#38BDF8' : '#F59E0B';
+    const domainYRef = snapped.yRef === 'y' ? 'y domain' : `${snapped.yRef} domain`;
+    const labelText = cleanEditorialUiText(pin.label || pin.short_label || 'Pinned Event');
+
+    return {
+      shape: {
         type: 'line',
-        x0: isoStart,
-        x1: isoStart,
+        x0: snapped.snappedX,
+        x1: snapped.snappedX,
+        xref: snapped.xRef,
         y0: 0,
         y1: 1,
-        yref: 'paper',
+        yref: domainYRef,
         line: { color: color, width: 2, dash: 'dash' },
-        _is_quirk_overlay: true
-      });
-      currentAnnotations.push({
-        x: isoStart,
-        y: yPos,
-        yref: yref,
-        text: `📌 ${label}`,
+        _is_quirk_overlay: true,
+        _is_chat_pin: true
+      },
+      annotation: {
+        x: snapped.snappedX,
+        y: snapped.yCoord,
+        xref: snapped.xRef,
+        yref: snapped.yRef,
+        xanchor: snapped.isRightEdge ? 'right' : 'left',
+        ax: snapped.isRightEdge ? -18 : 18,
+        ay: -28,
+        text: `📌 ${pin.id} ${labelText}`,
+        hovertext: `${snapped.isoDate}: ${labelText}`,
+        hoverinfo: 'text',
         showarrow: true,
         arrowhead: 2,
         arrowsize: 1,
@@ -1328,18 +1604,57 @@
         borderwidth: 1.5,
         borderpad: 4,
         font: { size: 10, color: '#F8FAFC', family: 'Plus Jakarta Sans, sans-serif', weight: 600 },
-        _is_quirk_overlay: true
+        _is_quirk_overlay: true,
+        _is_chat_pin: true
+      }
+    };
+  }
+
+  function pinChatOverlay(anchor, opts = {}) {
+    if (!anchor || !window.Plotly) return false;
+
+    const sec = (anchor.security === 'secondary') ? 'secondary' : 'primary';
+    const targetCardId = sec === 'secondary' ? 'ia-secondary-stock-card' : 'ia-primary-stock-card';
+    const card = document.getElementById(targetCardId);
+    if (!card) return false;
+    const plotEl = card.querySelector('.plotly-graph-div, .js-plotly-plot');
+    if (!plotEl) return false;
+
+    const snapped = snapAnchorToPlot(anchor, plotEl);
+    if (!snapped) return false;
+
+    const label = cleanEditorialUiText(anchor.label || anchor.short_label || 'Pinned Event');
+    const targetSubplot = (anchor.target_subplot || 'price').toLowerCase() === 'pe' ? 'pe' : 'price';
+
+    const existing = window.__quirkChatPins.find(
+      p => p.security === sec && p.anchor_date === snapped.isoDate && p.label === label && p.target_subplot === targetSubplot
+    );
+    if (!existing) {
+      const pinId = `CHAT-${String(window.__quirkChatPins.length + 1).padStart(2, '0')}`;
+      window.__quirkChatPins.push({
+        id: pinId,
+        security: sec,
+        anchor_date: snapped.isoDate,
+        label: label,
+        target_subplot: targetSubplot
       });
     }
 
-    Plotly.relayout(plotEl, { shapes: currentShapes, annotations: currentAnnotations });
-
-    // Synchronize checkboxes
+    // Synchronize checkboxes so overlays render cleanly together
     document.querySelectorAll('.chk-quirk-overlays').forEach((chk) => {
       chk.checked = true;
     });
     overlaysActive = true;
+    reapplyAllOverlays();
     updateOverlayPillCount();
+
+    if (opts && opts.scrollToChart === true) {
+      if (window.iaSwitchSubTab) window.iaSwitchSubTab('charts');
+      setTimeout(() => {
+        card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 150);
+    }
+    return true;
   }
 
   function getOverlayCount() {
@@ -1370,7 +1685,7 @@
     }
   }
 
-  function applyCurrentOverlaysToPlotly() {
+  function reapplyAllOverlays() {
     if (!window.Plotly) return;
 
     const targetConfigs = [
@@ -1397,9 +1712,23 @@
       }
 
       if (overlaysActive) {
-        const { shapes, annotations } = extractQuirkOverlays(cfg.type, plotEl);
-        const combinedShapes = [...plotEl._ia_baseline_shapes, ...shapes];
-        const combinedAnnotations = [...plotEl._ia_baseline_annotations, ...annotations];
+        const ledgerOut = extractQuirkOverlays(cfg.type, plotEl);
+        const chatShapes = [];
+        const chatAnnotations = [];
+        if (cfg.type !== 'benchmark' && Array.isArray(window.__quirkChatPins)) {
+          window.__quirkChatPins.forEach((pin) => {
+            const pSec = pin.security === 'secondary' ? 'secondary' : 'primary';
+            if (pSec === cfg.type) {
+              const built = buildChatPinOverlay(pin, plotEl);
+              if (built) {
+                chatShapes.push(built.shape);
+                chatAnnotations.push(built.annotation);
+              }
+            }
+          });
+        }
+        const combinedShapes = [...plotEl._ia_baseline_shapes, ...ledgerOut.shapes, ...chatShapes];
+        const combinedAnnotations = [...plotEl._ia_baseline_annotations, ...ledgerOut.annotations, ...chatAnnotations];
 
         Plotly.relayout(plotEl, {
           shapes: combinedShapes,
@@ -1412,6 +1741,10 @@
         });
       }
     });
+  }
+
+  function applyCurrentOverlaysToPlotly() {
+    reapplyAllOverlays();
   }
 
   function toggleSingleEventOverlay(eventIdx) {
@@ -1493,21 +1826,44 @@
     }
   }
 
-  // Sync floating Quirk button with <byok-settings> modal updates
-  window.addEventListener('rc-byok-updated', function () {
-    const statusText = document.getElementById('cq-floating-status-text');
-    if (statusText && (statusText.innerText === 'Error' || !isAnalyzing)) {
+  // ─── BYOK Status Sync Helpers ───────────────────────────────────────────────
+  function _hasByokKey() {
+    if (window.RC_BYOK) {
+      if (typeof window.RC_BYOK.hasKeys === 'function' && window.RC_BYOK.hasKeys()) return true;
+      if (typeof window.RC_BYOK.getConfig === 'function') {
+        const cfg = window.RC_BYOK.getConfig();
+        if (cfg && (cfg.llmApiKey || cfg.llm_key || cfg.gemini_key || cfg.openai_key || cfg.groq_key)) return true;
+      }
+    }
+    return false;
+  }
+
+  function syncFloatingBadgeWithByok() {
+    if (isAnalyzing) return;
+    if (_hasByokKey()) {
+      if (quirkMemo !== null) {
+        setFloatingStatus('ready', 'Active');
+      } else {
+        setFloatingStatus('ready', 'Ready');
+      }
+    } else {
       if (quirkMemo !== null) {
         setFloatingStatus('ready', 'Active');
       } else {
         setFloatingStatus('idle', 'Ask AI');
       }
     }
+  }
+
+  // Sync floating Quirk button with <byok-settings> modal updates and DOM load
+  window.addEventListener('rc-byok-updated', function () {
+    syncFloatingBadgeWithByok();
     const warn = document.getElementById('cq-search-warning');
-    if (warn && window.RC_BYOK && window.RC_BYOK.getTavilyKey && window.RC_BYOK.getTavilyKey()) {
+    if (warn && _hasByokKey()) {
       warn.style.display = 'none';
     }
   });
+  document.addEventListener('DOMContentLoaded', syncFloatingBadgeWithByok);
 
   // Master Trigger for Captain Quirk (Invoked by Header Button or Direct Call)
   function triggerCaptainQuirk() {
@@ -1524,15 +1880,45 @@
     }
   }
 
+  // ─── Debug Trace Inspector ───────────────────────────────────────────────────
+  function iaToggleDebugTrace() {
+    const drawer = document.getElementById('cq-debug-drawer');
+    if (!drawer) return;
+    drawer.style.display = (drawer.style.display === 'none' || !drawer.style.display) ? 'block' : 'none';
+  }
+
+  function iaExportDebugTrace() {
+    const trace = window.__quirkDebugTrace || window._lastQuirkDebugTrace;
+    if (!trace) {
+      alert('No debug trace available yet. Run Captain Quirk first.');
+      return;
+    }
+    const ticker = (getPrimaryTicker() || 'UNKNOWN').replace(/[^A-Za-z0-9._-]/g, '_');
+    const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    const filename = `quirk_trace_${ticker}_${ts}.json`;
+    const blob = new Blob([JSON.stringify(trace, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 1000);
+  }
+
   // Global activation hook
   window.initCaptainQuirk = initCaptainQuirk;
   window.openCaptainQuirkDrawer = openDrawer;
   window.closeCaptainQuirkDrawer = closeDrawer;
+  window.toggleCaptainQuirkDrawer = toggleDrawer;
   window.summonCaptainQuirk = summonCaptainQuirk;
   window.triggerCaptainQuirk = triggerCaptainQuirk;
   window.iaToggleQuirkOverlays = toggleQuirkOverlays;
   window.iaToggleSingleEventOverlay = toggleSingleEventOverlay;
   window.iaFilterEvents = filterEvents;
   window.iaPinChatOverlay = pinChatOverlay;
-  window.applyCurrentOverlaysToPlotly = applyCurrentOverlaysToPlotly;
+  window.reapplyAllOverlays = reapplyAllOverlays;
+  window.applyCurrentOverlaysToPlotly = reapplyAllOverlays;
+  window.iaToggleDebugTrace = iaToggleDebugTrace;
+  window.iaExportDebugTrace = iaExportDebugTrace;
 })();

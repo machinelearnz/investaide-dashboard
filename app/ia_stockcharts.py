@@ -1043,6 +1043,50 @@ def ia_go_table(rm_df, size, title):
     return '\n'.join(html)
 
 
+def ia_map_indian_fiscal_quarter(dt_val, is_period_end: bool = False) -> str:
+    """
+    Map a quarterly period-end or earnings announcement date to Indian Fiscal Quarters.
+    Indian Fiscal Year runs Apr 1 -> Mar 31 (e.g. FY23 ends 31 Mar 2023):
+      - Apr–Jun -> Q1 FY(year + 1)
+      - Jul–Sep -> Q2 FY(year + 1)
+      - Oct–Dec -> Q3 FY(year + 1)
+      - Jan–Mar -> Q4 FY(year)
+
+    yfinance `get_earnings_dates()` timestamps represent earnings announcement dates
+    (~10 to 60 days after quarter close):
+      - Jan–Mar announcement -> Oct–Dec quarter -> Q3 FY(year)
+      - Apr–Jun announcement -> Jan–Mar quarter -> Q4 FY(year)
+      - Jul–Sep announcement -> Apr–Jun quarter -> Q1 FY(year + 1)
+      - Oct–Dec announcement -> Jul–Sep quarter -> Q2 FY(year + 1)
+
+    If `is_period_end=True` or the date falls in the closing week of a quarter
+    (last week of Mar/Jun/Sep/Dec), treat it directly as the period-end date.
+    """
+    ts = pd.to_datetime(dt_val)
+    m = ts.month
+    y = ts.year
+    is_q_end_boundary = is_period_end or (m in (3, 6, 9, 12) and ts.day >= 25)
+    if is_q_end_boundary:
+        if 4 <= m <= 6:
+            q_num, fy_end = 1, y + 1
+        elif 7 <= m <= 9:
+            q_num, fy_end = 2, y + 1
+        elif 10 <= m <= 12:
+            q_num, fy_end = 3, y + 1
+        else:
+            q_num, fy_end = 4, y
+    else:
+        if 1 <= m <= 3:
+            q_num, fy_end = 3, y
+        elif 4 <= m <= 6:
+            q_num, fy_end = 4, y
+        elif 7 <= m <= 9:
+            q_num, fy_end = 1, y + 1
+        else:
+            q_num, fy_end = 2, y + 1
+    return f"Q{q_num} FY{str(fy_end)[-2:]}"
+
+
 def ia_get_earnings_data(ticker_symbol):
     """
     Retrieves quarterly earnings dates and Reported EPS using yfinance,
@@ -1091,10 +1135,10 @@ def ia_get_earnings_data(ticker_symbol):
         for dt_idx, val in rep_eps.sort_index(ascending=False).items():
             t_val = ttm_eps.get(dt_idx, np.nan)
             g_val = yoy_growth.get(dt_idx, np.nan)
-            q_num = (dt_idx.month - 1) // 3 + 1
+            q_label = ia_map_indian_fiscal_quarter(dt_idx, is_period_end=False)
             eps_records.append({
                 "Date": dt_idx,
-                "Quarter": f"Q{q_num} FY{str(dt_idx.year)[2:]}",
+                "Quarter": q_label,
                 "Announcement Date": dt_idx.strftime("%d %b %Y"),
                 "Reported EPS": val,
                 "TTM EPS": t_val,

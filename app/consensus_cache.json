@@ -243,12 +243,12 @@
     "ticker": "HDFCBANK.NS",
     "sname": "HDFC BANK LTD",
     "target_low": 830.0,
-    "target_median": 947.0,
-    "target_mean": 961.95,
+    "target_median": 950.0,
+    "target_mean": 963.95,
     "target_high": 1270.0,
-    "forward_eps": 61.27653,
-    "forward_pe": 13.809528,
-    "trailing_pe": 18.496176,
+    "forward_eps": 61.27923,
+    "forward_pe": 14.267477,
+    "trailing_pe": 19.110382,
     "is_consensus": true
   },
   "ICICIGI.NS": {
@@ -333,6 +333,66 @@
     "forward_eps": 57.50122,
     "forward_pe": 30.781956,
     "trailing_pe": 35.35051,
+    "is_consensus": true
+  },
+  "VOLTAS.NS": {
+    "ticker": "VOLTAS.NS",
+    "sname": "VOLTAS LTD.",
+    "target_low": 1000.0,
+    "target_median": 1250.5,
+    "target_mean": 1247.1765,
+    "target_high": 1520.0,
+    "forward_eps": 29.53603,
+    "forward_pe": 39.40611,
+    "trailing_pe": 82.37084,
+    "is_consensus": true
+  },
+  "ICICIBANK.NS": {
+    "ticker": "ICICIBANK.NS",
+    "sname": "ICICI BANK LTD.",
+    "target_low": 1650.0,
+    "target_median": 1770.0,
+    "target_mean": 1785.439,
+    "target_high": 2100.0,
+    "forward_eps": 98.25028,
+    "forward_pe": 17.151096,
+    "trailing_pe": 20.693848,
+    "is_consensus": true
+  },
+  "LALPATHLAB.NS": {
+    "ticker": "LALPATHLAB.NS",
+    "sname": "DR. LAL PATHLABS LTD",
+    "target_low": 1180.0,
+    "target_median": 2300.0,
+    "target_mean": 2213.2307,
+    "target_high": 2675.0,
+    "forward_eps": 45.66132,
+    "forward_pe": 43.93653,
+    "trailing_pe": 59.110195,
+    "is_consensus": true
+  },
+  "DIVISLAB.NS": {
+    "ticker": "DIVISLAB.NS",
+    "sname": "DIVI'S LABORATORIES LTD.",
+    "target_low": 7305.0,
+    "target_median": 11404.5,
+    "target_mean": 11163.393,
+    "target_high": 15500.0,
+    "forward_eps": 176.6169,
+    "forward_pe": 68.47023,
+    "trailing_pe": 95.42334,
+    "is_consensus": true
+  },
+  "TITAN.NS": {
+    "ticker": "TITAN.NS",
+    "sname": "TITAN COMPANY LIMITED",
+    "target_low": 4700.0,
+    "target_median": 5525.0,
+    "target_mean": 5516.6284,
+    "target_high": 6150.0,
+    "forward_eps": 88.35683,
+    "forward_pe": 53.329212,
+    "trailing_pe": 59.979637,
     "is_consensus": true
   }
 }

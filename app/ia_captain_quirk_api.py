@@ -18,6 +18,7 @@ import logging
 import os
 import re
 import time
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from django.http import JsonResponse, HttpRequest
@@ -203,11 +204,17 @@ def captain_quirk_analyze(request: HttpRequest) -> JsonResponse:
         return JsonResponse({"error": f"Stage 3 Grounded Synthesis failed: {exc}"}, status=502)
     t_s3_end = time.perf_counter()
 
+    raw_meta = context_json.get("metadata") or {}
+    pri_ticker = (raw_meta.get("primary_security") or {}).get("ticker") or raw_meta.get("primary_ticker") or raw_meta.get("ticker") or ""
+    sec_ticker = (raw_meta.get("secondary_security") or {}).get("ticker") or raw_meta.get("secondary_ticker") or ""
+
     total_latency_ms = round((time.perf_counter() - t_start) * 1000)
     meta = {
         "analysis_mode": prep["analysis_mode"],
         "primary_company": prep["primary_name"],
+        "primary_ticker": pri_ticker,
         "secondary_company": prep["secondary_name"],
+        "secondary_ticker": sec_ticker,
         "total_latency_ms": total_latency_ms,
         "search_warning": _clean_search_warnings(search_warnings),
         "engines_used": engines_used,
@@ -221,10 +228,57 @@ def captain_quirk_analyze(request: HttpRequest) -> JsonResponse:
         "quirks_count": len(memo.quirk_analyses),
     }
 
+    # Stateless Pipeline Debug Trace Inspector
+    debug_trace = {
+        "config": {
+            "mode": prep["analysis_mode"],
+            "model": byok.get("model") or "default",
+            "llm_key_source": "byok" if (request.headers.get("X-LLM-Key") or request.headers.get("X-API-Key")) else ("env" if byok["llm_key"] else "missing"),
+            "tavily_key_source": "byok" if request.headers.get("X-Tavily-Key") else ("env" if byok["tavily_key"] else "missing"),
+            "exa_key_source": "byok" if request.headers.get("X-Exa-Key") else ("env" if byok["exa_key"] else "missing"),
+        },
+        "stage0_preprocessor": {
+            "priority_quirks": [
+                {
+                    "title": pq.get("title"),
+                    "score": pq.get("score"),
+                    "category": pq.get("category"),
+                    "date_or_period": pq.get("date_or_period"),
+                }
+                for pq in (prep.get("priority_quirks") or [])
+            ],
+            "latency_ms": round((t_prep_end - t_prep_start) * 1000),
+        },
+        "stage1_detect": {
+            "search_queries": [q.search_query for q in stage1_report.quirks if q.search_query],
+            "json_repaired": getattr(stage1_report, "_json_repaired", False),
+            "latency_ms": round((t_s1_end - t_s1_start) * 1000),
+        },
+        "stage2_search": {
+            "query_diagnostics": search_meta.get("query_diagnostics", []) if "search_meta" in locals() else [],
+            "engines_used": engines_used,
+            "errors": search_warnings,
+            "latency_ms": round((t_s2_end - t_s2_start) * 1000),
+        },
+        "stage3_synthesize": {
+            "item_count": len(memo.quirk_analyses),
+            "confidence_counts": {
+                "High": sum(1 for q in memo.quirk_analyses if q.confidence == "High"),
+                "Medium": sum(1 for q in memo.quirk_analyses if q.confidence == "Medium"),
+                "Insufficient Context": sum(1 for q in memo.quirk_analyses if q.confidence == "Insufficient Context"),
+            },
+            "chart_anchor_count": sum(1 for q in memo.quirk_analyses if q.chart_anchor is not None),
+            "json_repaired": getattr(memo, "_json_repaired", False),
+            "latency_ms": round((t_s3_end - t_s3_start) * 1000),
+        },
+        "total_latency_ms": total_latency_ms,
+    }
+
     response_data = {
         "executive_summary": memo.executive_summary,
         "quirk_analyses": [q.model_dump() for q in memo.quirk_analyses],
         "meta": meta,
+        "debug_trace": debug_trace,
     }
     return JsonResponse(response_data, status=200)
 
@@ -277,44 +331,101 @@ def captain_quirk_chat(request: HttpRequest) -> JsonResponse:
             "chart_anchor": None
         }, status=200)
 
-    # Resolve target entity names
+    # Resolve target entity names cleanly from v1.0 metadata schema (or flat fallbacks)
     meta = context_json.get("metadata") or {}
-    pri_tkr = meta.get("primary_ticker") or meta.get("ticker") or ""
-    pri_name = meta.get("company_name") or meta.get("primary_company") or pri_tkr
-    clean_pri = " ".join([w for w in pri_name.split() if not w.endswith(".NS") and not w.endswith(".BO") and not w.startswith("^")])
-    if not clean_pri:
-        clean_pri = pri_tkr.replace(".NS", "").replace(".BO", "")
+    pri_sec_obj = meta.get("primary_security") or {}
+    sec_sec_obj = meta.get("secondary_security") or {}
 
-    sec_tkr = meta.get("secondary_ticker") or ""
-    sec_name = meta.get("secondary_company") or meta.get("secondary_name") or sec_tkr
-    clean_sec = " ".join([w for w in sec_name.split() if not w.endswith(".NS") and not w.endswith(".BO") and not w.startswith("^")]) if sec_name else ""
+    pri_tkr = pri_sec_obj.get("ticker") or meta.get("primary_ticker") or meta.get("ticker") or ""
+    pri_name = pri_sec_obj.get("name") or meta.get("company_name") or meta.get("primary_company") or pri_tkr
+    sec_tkr = sec_sec_obj.get("ticker") or meta.get("secondary_ticker") or ""
+    sec_name = sec_sec_obj.get("name") or meta.get("secondary_company") or meta.get("secondary_name") or sec_tkr
 
-    target_comp = clean_pri
-    if clean_sec and clean_sec.lower() in q_lower:
-        target_comp = clean_sec
+    def _clean_comp_label(raw_name: str, tkr: str) -> str:
+        words = [
+            w for w in (raw_name or "").split()
+            if not w.upper().endswith(".NS") and not w.upper().endswith(".BO") and not w.startswith("^")
+        ]
+        legal_suffixes = {"LIMITED", "LTD", "LTD.", "PVT", "PVT.", "PRIVATE", "CORP", "INC", "INC."}
+        while words and words[-1].upper().strip(".,") in {s.strip(".,") for s in legal_suffixes}:
+            words.pop()
+        cleaned = " ".join(words).strip()
+        return cleaned or (tkr or "").replace(".NS", "").replace(".BO", "").strip()
 
-    # Two-Step Chat Flow: Check if question needs live external search
+    clean_pri = _clean_comp_label(pri_name, pri_tkr)
+    clean_sec = _clean_comp_label(sec_name, sec_tkr) if sec_name else ""
+
+    def _core_entity_tokens(comp_name: str, tkr: str) -> List[str]:
+        stop = {"limited", "ltd", "ltd.", "pvt", "private", "company", "corp", "corporation", "industries", "india", "the", "of", "and"}
+        tokens: List[str] = []
+        raw_sym = (tkr or "").replace(".NS", "").replace(".BO", "").strip().lower()
+        if raw_sym and len(raw_sym) >= 3:
+            tokens.append(raw_sym)
+        for w in re.split(r"[^A-Za-z0-9']+", (comp_name or "").lower()):
+            w_clean = w.strip("'")
+            if w_clean and len(w_clean) >= 3 and w_clean not in stop:
+                tokens.append(w_clean)
+                if "'" in w:
+                    tokens.append(w.replace("'", ""))
+        return list(dict.fromkeys(tokens))
+
+    pri_tokens = _core_entity_tokens(clean_pri, pri_tkr)
+    sec_tokens = _core_entity_tokens(clean_sec, sec_tkr) if clean_sec else []
+
+    mentions_sec = bool(clean_sec and any(tok in q_lower for tok in sec_tokens))
+    mentions_pri = bool(any(tok in q_lower for tok in pri_tokens))
+    is_pair_compare = bool(clean_sec and (mentions_sec and (mentions_pri or any(k in q_lower for k in ["vs", "versus", "compare", "comparison", "both", "pair"]))))
+
+    target_comp = clean_sec if (mentions_sec and not is_pair_compare) else clean_pri
+    active_tokens = (pri_tokens + sec_tokens) if is_pair_compare else (sec_tokens if (mentions_sec and not is_pair_compare) else pri_tokens)
+
+    # Check if question is purely asking for audited numbers without drivers/catalysts
+    fin_statement_keywords = ["pat", "net profit", "net income", "revenue", "ebitda", "sales", "basic eps"]
+    causal_keywords = [
+        "why", "reason", "driver", "explain", "catalyst", "headwind", "tailwind",
+        "competitor", "market share", "management", "guidance", "concall", "acquisition",
+        "wage", "margin", "drop", "decline", "surge", "impact", "event", "quarter", "q1", "q2", "q3", "q4",
+    ]
+    is_pure_financials_q = any(fkw in q_lower for fkw in fin_statement_keywords) and not any(kw in q_lower for kw in causal_keywords)
+
     search_keywords = [
         "segment", "portfolio", "healthcare", "personal care", "fmcg", "foods", "volume",
         "rural", "urban", "management", "commentary", "guidance", "concall", "presentation",
         "product", "market share", "competitor", "headwind", "tailwind", "inflation",
-        "raw material", "copra", "pricing", "why", "catalyst", "news", "reason",
+        "raw material", "copra", "pricing", "why", "catalyst", "news", "reason", "driver",
         "announced", "happen", "acquisition", "demerger", "capex", "quarter", "results",
-        "q1", "q2", "q3", "q4", "fy24", "fy25", "fy26", "fy23", "fy22"
+        "q1", "q2", "q3", "q4", "wage", "margin", "decline", "drop", "surge",
     ]
-    needs_search = any(kw in q_lower for kw in search_keywords) or (len(question.split()) >= 4 and not any(k in q_lower for k in ["hello", "hi", "who are you", "what can you do"]))
+    needs_search = (not is_pure_financials_q) and (any(kw in q_lower for kw in search_keywords) or (len(question.split()) >= 4 and not any(k in q_lower for k in ["hello", "hi", "who are you", "what can you do"])))
 
     citations: List[Dict[str, str]] = []
+    chat_queries: List[str] = []
+    search_diagnostics: Dict[str, Any] = {"tavily_count": 0, "exa_count": 0, "errors": [], "filtered_out_count": 0}
+    search_ms = 0
+    t_chat_search_start = time.perf_counter()
+
     if needs_search and (byok["tavily_key"] or byok["exa_key"]):
         try:
-            from quirk_engine.tavily_search import search_dual_queries, _deduplicate_citations
-            clean_q_words = [w for w in question.split() if w.lower() not in ["how", "is", "what", "are", "the", "can", "you", "tell", "me", "about", "please", "explain", "in", "for", "across", "performing"]]
-            clean_q = " ".join(clean_q_words[:6])
+            from quirk_engine.tavily_search import (
+                search_dual_queries,
+                _deduplicate_citations,
+                FOREIGN_COLLISION_PATTERNS,
+            )
+            stop_q = {"how", "is", "what", "are", "the", "can", "you", "tell", "me", "about", "please", "explain", "in", "for", "across", "performing", "vs", "versus", "did", "why", "was"}
+            clean_q_words = [w for w in question.split() if w.lower().strip("?.,") not in stop_q]
+            clean_q = " ".join(clean_q_words[:6]).strip("?.,")
+
+            # Strict company-entity anchoring: prefix every query with "<Company Name> India"
+            if is_pair_compare and clean_sec:
+                entity_prefix = f'"{clean_pri} India" "{clean_sec} India"'
+            elif mentions_sec and clean_sec:
+                entity_prefix = f'"{clean_sec} India"'
+            else:
+                entity_prefix = f'"{clean_pri} India"'
 
             chat_queries = [
-                f"{target_comp} {clean_q} quarterly performance investor presentation",
-                f"{target_comp} {clean_q} management commentary conference call results",
-                f"{target_comp} {clean_q} business growth segment highlights",
+                f"{entity_prefix} {clean_q} quarterly results investor presentation".strip(),
+                f"{entity_prefix} {clean_q} management commentary earnings call".strip(),
             ]
 
             loop = asyncio.new_event_loop()
@@ -336,30 +447,69 @@ def captain_quirk_chat(request: HttpRequest) -> JsonResponse:
                 if isinstance(c_list, list):
                     all_citations.extend(c_list)
             deduped = _deduplicate_citations(all_citations)
-            citations = [c.model_dump() for c in deduped[:6]]
+
+            # Strict Entity Filtering: require target core name or NSE symbol in title+snippet
+            # and explicitly reject foreign homonyms (e.g. "Titan Wealth", "FMC Corporation").
+            filtered_citations = []
+            dropped_entity = 0
+            for c in deduped:
+                corpus = f"{getattr(c, 'title', '')} {getattr(c, 'snippet', '')}".lower()
+                if any(fc in corpus for fc in FOREIGN_COLLISION_PATTERNS):
+                    dropped_entity += 1
+                    continue
+                if active_tokens and not any(term in corpus for term in active_tokens):
+                    dropped_entity += 1
+                    continue
+                filtered_citations.append(c)
+
+            citations = [c.model_dump() for c in filtered_citations[:6]]
+
+            tav_c = sum(1 for c in citations if c.get("engine") == "Tavily")
+            exa_c = sum(1 for c in citations if c.get("engine") == "Exa")
+            search_diagnostics = {
+                "tavily_count": tav_c,
+                "exa_count": exa_c,
+                "filtered_out_count": dropped_entity,
+                "engines_used": dual_res.get("engines_used", []),
+                "errors": dual_res.get("errors", []),
+                "top_citations": [
+                    {
+                        "engine": c.get("engine", "Tavily"),
+                        "title": c.get("title"),
+                        "url": c.get("url"),
+                        "snippet_preview": (c.get("snippet", "")[:120] + "...") if len(c.get("snippet", "") or "") > 120 else c.get("snippet", ""),
+                    }
+                    for c in citations[:3]
+                ],
+            }
         except Exception as exc:
             logger.warning("Chat targeted live search failed: %s", exc)
+            search_diagnostics["errors"] = [str(exc)]
+    search_ms = round((time.perf_counter() - t_chat_search_start) * 1000)
 
     chat_system_prompt = (
         "You are Captain Quirk, InvestAide's quantitative co-pilot and equity research analyst.\n"
-        "Your role: Answer user questions about the analyzed stock(s) concisely, rigorously, and objectively.\n"
+        "Your role: Answer user questions about the analyzed Indian equity concisely, rigorously, and objectively.\n"
         "Grounding Rules:\n"
-        "1. Strictly answer in 3–5 punchy sentences or clean bullet points.\n"
-        "2. Ground your answers in the provided InvestAide Context JSON, Quirk Memo, and live web citations.\n"
-        "3. Zero raw LaTeX ($P/E$) — write plain text P/E.\n"
-        "4. Zero raw snake_case (e.g. write 'TTM P/E vs median' instead of 'ttm_pe_vs_median_pct').\n"
-        "5. If live web citations from Tavily or Exa are provided, actively synthesize their facts, percentages, segment results, and management commentary to answer the user's specific inquiry.\n"
-        "6. If neither the context payload nor the retrieved citations contain the answer, state what specific information is unavailable.\n"
-        "7. CHART OVERLAY PINNING (CRITICAL):\n"
-        "If your response discusses or explains a specific dated event, quarter, inflection, or period on the chart (e.g. COVID crash March 2020, 2021 earnings decline, Q4 FY24 inflection, FY23-26 volume recovery), append on the very last line:\n"
-        '<!--CHART_ANCHOR:{"type":"point"|"range","start_date":"YYYY-MM-DD or quarter","end_date":"YYYY-MM-DD or null","short_label":"3-5 word catalyst","target_subplot":"price"|"pe","security":"primary"|"secondary"|"pair"}-->\n'
-        "Otherwise, if answering general conceptual questions, omit this tag completely."
+        "1. FINANCIAL STATEMENT GROUNDING (CRITICAL): Always inspect context_json.annual_financials_4y FIRST for revenue, EBITDA, net profit (PAT), margins, share counts, and basic EPS across FY23–FY26. Cite exact audited figures (₹ Cr, % YoY, basic EPS) before referencing web snippets.\n"
+        "2. Strictly answer in 3–5 punchy sentences or clean bullet points.\n"
+        "3. ENTITY ISOLATION: Only cite facts explicitly belonging to the target Indian company. Never cite foreign homonyms (e.g. Titan Wealth, FMC Corporation) or unrelated companies.\n"
+        "4. TEMPORAL ISOLATION (CRITICAL): Indian FY runs Apr 1–Mar 31 (Q1 FY25 = Apr–Jun 2024, Q4 FY25 = Jan–Mar 2025). NEVER attribute an event or accounting/wage definition change from a later fiscal year (e.g. FY26) to an earlier period (e.g. FY23). If no period-matched evidence exists, state Insufficient Context / unavailable rather than guessing.\n"
+        "5. Zero LaTeX math delimiters around metrics (write plain text P/E) and zero raw snake_case field names (write 'TTM P/E vs median').\n"
+        "6. Actively synthesize grounded Tavily and Exa citations when relevant and period-matched.\n"
+        "7. CHART OVERLAY PINNING (STRICT ISO DATE):\n"
+        "If your response explains a specific dated event, quarter, or inflection on the chart (mapping fiscal quarters to their exact announcement or quarter-end date on the chart's x-axis, e.g. Q4 FY23 -> 2023-05-20 or 2023-03-31, Q3 FY25 -> 2025-02-04 or 2024-12-31), append on the very last line:\n"
+        '<!--CHART_ANCHOR:{"anchor_date":"YYYY-MM-DD","label":"Short 3-4 word label","target_subplot":"price"|"pe","security":"primary"|"secondary"}-->\n'
+        "If no specific date applies (e.g. conceptual or multi-year overview questions), omit this tag completely."
     )
 
     context_snippet = {
         "metadata": context_json.get("metadata"),
+        "annual_financials_4y": context_json.get("annual_financials_4y"),
         "valuation_snapshot": context_json.get("valuation_snapshot"),
+        "eps_trajectory": context_json.get("eps_trajectory"),
         "cycle_performance": context_json.get("cycle_performance"),
+        "auto_flags": context_json.get("auto_flags"),
         "executive_summary": quirk_memo.get("executive_summary"),
         "quirk_analyses": quirk_memo.get("quirk_analyses"),
     }
@@ -386,6 +536,7 @@ def captain_quirk_chat(request: HttpRequest) -> JsonResponse:
 
     api_key_kwargs = _build_api_key_kwargs(resolved_model, byok["llm_key"])
 
+    t_synth_start = time.perf_counter()
     try:
         response = litellm.completion(
             model=resolved_model,
@@ -399,8 +550,10 @@ def captain_quirk_chat(request: HttpRequest) -> JsonResponse:
     except Exception as exc:
         logger.exception("Chat completion failed: %s", exc)
         return JsonResponse({"error": f"Chat completion failed: {exc}"}, status=502)
+    synthesis_ms = round((time.perf_counter() - t_synth_start) * 1000)
 
     chart_anchor = None
+    anchor_json_repaired = False
     anchor_match = re.search(r"<!--CHART_ANCHOR:(.*?)-->", answer, flags=re.DOTALL)
     if anchor_match:
         raw_anchor = anchor_match.group(1).strip()
@@ -410,76 +563,216 @@ def captain_quirk_chat(request: HttpRequest) -> JsonResponse:
             try:
                 import json_repair
                 chart_anchor = json_repair.loads(raw_anchor)
+                anchor_json_repaired = True
             except Exception:
                 chart_anchor = None
         answer = answer[:anchor_match.start()].strip()
 
     if chart_anchor is None:
         chart_anchor = _detect_chat_chart_anchor(question, answer, context_snippet)
+    else:
+        chart_anchor = _normalize_chat_chart_anchor(chart_anchor, question, answer, context_snippet)
 
     from quirk_engine.quirk_agent import _clean_editorial_text
     clean_answer = _clean_editorial_text(answer)
 
+    turn_idx = len(history) // 2 + 1
+    debug_trace = {
+        "turn_index": turn_idx,
+        "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "question": question,
+        "search_queries": chat_queries if (needs_search and (byok["tavily_key"] or byok["exa_key"])) else [],
+        "query_diagnostics": search_diagnostics,
+        "grounded_sources": [
+            {
+                "engine": c.get("engine", "Tavily"),
+                "title": c.get("title"),
+                "url": c.get("url"),
+            }
+            for c in citations
+        ],
+        "json_repaired": anchor_json_repaired,
+        "latency_ms": search_ms + synthesis_ms,
+        # Preserved UI Query Trace fields:
+        "resolution_path": "live_tavily_exa_search" if (needs_search and citations) else "context_json_only",
+        "anchored_queries": chat_queries if (needs_search and (byok["tavily_key"] or byok["exa_key"])) else [],
+        "search_diagnostics": search_diagnostics,
+        "stage_latencies_ms": {
+            "search_ms": search_ms,
+            "synthesis_ms": synthesis_ms,
+        },
+    }
+
     return JsonResponse({
         "answer": clean_answer,
         "citations": citations,
-        "chart_anchor": chart_anchor
+        "chart_anchor": chart_anchor,
+        "debug_trace": debug_trace,
     }, status=200)
 
 
+def _to_iso_date_str(raw_val: Any) -> Optional[str]:
+    """Convert ISO date, Indian fiscal quarter ('Q4 FY23'), fiscal year ('FY25'), or Month Year to YYYY-MM-DD."""
+    if not raw_val:
+        return None
+    s = str(raw_val).strip()
+
+    # Direct ISO YYYY-MM-DD
+    m_iso = re.search(r"\b(20\d{2}-\d{2}-\d{2})\b", s)
+    if m_iso:
+        return m_iso.group(1)
+
+    # Quarter in Indian FY: Q1 FY25 -> 2024-06-30, Q2 -> 2024-09-30, Q3 -> 2024-12-31, Q4 -> 2025-03-31
+    m_q = re.search(r"\bQ([1-4])\s*FY\s*(\d{2,4})\b", s, flags=re.IGNORECASE)
+    if m_q:
+        q_num = int(m_q.group(1))
+        yr = int(m_q.group(2))
+        if yr < 100:
+            yr += 2000
+        if q_num == 1:
+            return f"{yr - 1}-06-30"
+        if q_num == 2:
+            return f"{yr - 1}-09-30"
+        if q_num == 3:
+            return f"{yr - 1}-12-31"
+        return f"{yr}-03-31"
+
+    # Fiscal Year: FY25 / FY 2025 -> 2025-03-31
+    m_fy = re.search(r"\bFY\s*(\d{2,4})\b", s, flags=re.IGNORECASE)
+    if m_fy:
+        yr = int(m_fy.group(1))
+        if yr < 100:
+            yr += 2000
+        return f"{yr}-03-31"
+
+    # Month Year: March 2020 -> 2020-03-23 / last day
+    m_my = re.search(r"\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s*(20\d{2})\b", s, flags=re.IGNORECASE)
+    if m_my:
+        month_map = {"jan": "01-31", "feb": "02-28", "mar": "03-31", "apr": "04-30", "may": "05-31", "jun": "06-30", "jul": "07-31", "aug": "08-31", "sep": "09-30", "oct": "10-31", "nov": "11-30", "dec": "12-31"}
+        mk = m_my.group(1).lower()[:3]
+        return f"{m_my.group(2)}-{month_map[mk]}"
+
+    # Bare 4-digit year -> end of year
+    m_yr = re.search(r"\b(20\d{2})\b", s)
+    if m_yr:
+        return f"{m_yr.group(1)}-06-30"
+
+    return None
+
+
+def _normalize_chat_chart_anchor(raw_anchor: Any, question: str, answer: str, context_snippet: dict) -> Optional[dict]:
+    """Normalize chat chart_anchor to strict ISO anchor_date + 3-4 word label + target_subplot."""
+    if not isinstance(raw_anchor, dict):
+        return _detect_chat_chart_anchor(question, answer, context_snippet)
+
+    from quirk_engine.quirk_agent import _clean_editorial_text
+    raw_date = raw_anchor.get("anchor_date") or raw_anchor.get("start_date") or raw_anchor.get("date")
+    iso_date = _to_iso_date_str(raw_date)
+    if not iso_date:
+        return _detect_chat_chart_anchor(question, answer, context_snippet)
+
+    raw_lbl = raw_anchor.get("label") or raw_anchor.get("short_label") or "Pinned Catalyst"
+    clean_lbl = " ".join(_clean_editorial_text(str(raw_lbl)).split()[:4]) or "Pinned Catalyst"
+
+    sub = str(raw_anchor.get("target_subplot") or "price").strip().lower()
+    target_sub = "pe" if sub == "pe" else "price"
+
+    sec_raw = str(raw_anchor.get("security") or "primary").strip().lower()
+    sec = "secondary" if "sec" in sec_raw else "primary"
+
+    return {
+        "anchor_date": iso_date,
+        "label": clean_lbl,
+        "target_subplot": target_sub,
+        "security": sec,
+        "type": "point",
+        "start_date": iso_date,
+        "end_date": None,
+        "short_label": clean_lbl,
+    }
+
+
 def _detect_chat_chart_anchor(question: str, answer: str, context_snippet: dict) -> Optional[dict]:
-    """Fallback detector to build a chart_anchor when user asks about a dated event or period."""
+    """Fallback detector to build a strict ISO chart_anchor when user asks about a dated event or period."""
     combined = f"{question} {answer}".lower()
 
     # Determine security
     sec = "primary"
     meta = context_snippet.get("metadata") or {}
-    sec_name = meta.get("secondary_company") or meta.get("secondary_name") or ""
+    sec_name = (meta.get("secondary_security") or {}).get("name") or meta.get("secondary_company") or meta.get("secondary_name") or ""
     if sec_name and sec_name.lower() in combined:
         sec = "secondary"
+
+    target_sub = "pe" if any(w in combined for w in ["p/e", "pe multiple", "valuation", "re-rating", "multiple"]) else "price"
 
     # 1. COVID crash / cycle shock
     if any(k in combined for k in ["covid", "pandemic", "march 2020", "drawdown of -46", "drawdown of -4"]):
         return {
-            "type": "range",
-            "start_date": "2020-01-01",
-            "end_date": "2020-03-31",
-            "short_label": "COVID-19 Drawdown",
+            "anchor_date": "2020-03-23",
+            "label": "COVID-19 Market Crash",
             "target_subplot": "price",
             "security": sec,
+            "type": "point",
+            "start_date": "2020-03-23",
+            "end_date": None,
+            "short_label": "COVID-19 Market Crash",
         }
 
     # 2. Specific Quarter (e.g. Q4 FY24, Q3 FY21)
     q_match = re.search(r"\bQ([1-4])\s*FY\s*(\d{2,4})\b", f"{question} {answer}", flags=re.IGNORECASE)
     if q_match:
         q_str = q_match.group(0).upper()
-        target_sub = "pe" if any(w in combined for w in ["p/e", "pe multiple", "valuation", "re-rating", "multiple"]) else "price"
-        return {
-            "type": "point",
-            "start_date": q_str,
-            "end_date": None,
-            "short_label": f"{q_str} Catalyst",
-            "target_subplot": target_sub,
-            "security": sec,
-        }
+        iso_dt = _to_iso_date_str(q_str)
+        if iso_dt:
+            lbl = f"{q_str} Catalyst"
+            return {
+                "anchor_date": iso_dt,
+                "label": lbl,
+                "target_subplot": target_sub,
+                "security": sec,
+                "type": "point",
+                "start_date": iso_dt,
+                "end_date": None,
+                "short_label": lbl,
+            }
 
-    # 3. Specific Year in Question (e.g. "reason for earnings decline in 2021")
+    # 3. Specific Fiscal Year in Question (e.g. "FY26 PAT", "FY25 margin")
+    fy_match = re.search(r"\bFY\s*(\d{2,4})\b", question, flags=re.IGNORECASE)
+    if fy_match:
+        fy_raw = fy_match.group(0).upper()
+        iso_dt = _to_iso_date_str(fy_raw)
+        if iso_dt:
+            lbl = f"{fy_raw} Earnings Event"
+            return {
+                "anchor_date": iso_dt,
+                "label": lbl,
+                "target_subplot": target_sub,
+                "security": sec,
+                "type": "point",
+                "start_date": iso_dt,
+                "end_date": None,
+                "short_label": lbl,
+            }
+
+    # 4. Specific Calendar Year in Question (e.g. "reason for earnings decline in 2021")
     yr_match = re.search(r"\b(20\d{2})\b", question)
     if yr_match:
         yr = yr_match.group(1)
-        target_sub = "pe" if any(w in combined for w in ["p/e", "valuation", "re-rating"]) else "price"
-        short_lbl = f"{yr} Inflection"
-        if "decline" in question.lower() or "fall" in question.lower() or "drop" in question.lower():
+        iso_dt = f"{yr}-06-30"
+        short_lbl = f"{yr} Catalyst"
+        if any(w in q_lower_txt for q_lower_txt in [question.lower()] if any(t in q_lower_txt for t in ["decline", "fall", "drop"])):
             short_lbl = f"{yr} Decline"
-        elif "growth" in question.lower() or "rally" in question.lower():
+        elif any(t in question.lower() for t in ["growth", "rally", "surge"]):
             short_lbl = f"{yr} Growth"
         return {
-            "type": "range",
-            "start_date": f"{yr}-01-01",
-            "end_date": f"{yr}-12-31",
-            "short_label": short_lbl,
+            "anchor_date": iso_dt,
+            "label": short_lbl,
             "target_subplot": target_sub,
             "security": sec,
+            "type": "point",
+            "start_date": iso_dt,
+            "end_date": None,
+            "short_label": short_lbl,
         }
 
     return None
