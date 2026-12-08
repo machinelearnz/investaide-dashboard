@@ -141,7 +141,18 @@ STATICFILES_DIRS = (
     os.path.join(CORE_DIR, 'core/static'),
 )
 
-# WhiteNoise production static file compression
-STATICFILES_STORAGE = 'whitenoise.storage.CompressedStaticFilesStorage'
+# Bounded in-memory cache (15m TTL, strict MAX_ENTRIES) to avoid repeated
+# yfinance downloads / 401 crumb retries inside a 512 MB Render worker.
+CACHES = {
+    'default': {
+        'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+        'LOCATION': 'investaide-locmem-cache',
+        'TIMEOUT': 900,
+        'OPTIONS': {
+            'MAX_ENTRIES': 48,
+            'CULL_FREQUENCY': 2,
+        },
+    }
+}
 #############################################################
 #############################################################

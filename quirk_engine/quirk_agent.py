@@ -957,9 +957,10 @@ def synthesize_context(
         api_key=api_key,
         model=model,
         temperature=0.0,
-        max_tokens=4000,
+        max_tokens=6000,
         call_name="quirk_stage3_synthesize",
         extra_body=extra_body,
+        reasoning_effort="none",
     )
 
     # Explicit post-processing sanitizer to strip LaTeX / $ delimiters and clean editorial text

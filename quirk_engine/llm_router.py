@@ -164,9 +164,13 @@ def _build_api_key_kwargs(model: str, api_key: str) -> dict[str, Any]:
 
 
 def _extract_json_from_response(response: Any) -> str:
+    if not response or not getattr(response, "choices", None):
+        return ""
     choice = response.choices[0]
-    content = choice.message.content or ""
-    content = content.strip()
+    msg = getattr(choice, "message", None)
+    content = (getattr(msg, "content", None) or "").strip()
+    if not content:
+        return ""
 
     # Strip markdown code blocks
     if content.startswith("```"):
@@ -252,7 +256,8 @@ def analyse_document(
             if fallback not in models_to_try:
                 models_to_try.append(fallback)
 
-    response: Any = None
+    validated: Any = None
+    was_repaired = False
     last_error: Exception | None = None
     litellm_mod = _get_litellm()
 
@@ -278,6 +283,47 @@ def analyse_document(
                 call_kwargs["reasoning_effort"] = reasoning_effort
 
             response = litellm_mod.completion(**call_kwargs)
+            raw_json = _extract_json_from_response(response)
+            if not raw_json or not raw_json.strip():
+                raise LLMRoutingError(
+                    f"Empty response returned by {candidate_model} for {call_tag}",
+                    status_code=503,
+                )
+
+            candidate_repaired = False
+            try:
+                parsed_data = json.loads(raw_json)
+            except Exception as exc:
+                logger.warning("Standard json.loads failed for %s (%s): %s. Attempting repair with json_repair...", call_tag, candidate_model, exc)
+                try:
+                    import json_repair
+                    parsed_data = json_repair.loads(raw_json)
+                    candidate_repaired = True
+                    logger.info("Successfully recovered JSON for %s using json_repair", call_tag)
+                except Exception as repair_exc:
+                    logger.error("json_repair also failed for %s: %s", call_tag, repair_exc)
+                    raise LLMParseError(f"Call '{call_tag}' failed: Invalid JSON returned: {exc}", raw_response=raw_json) from repair_exc
+
+            if isinstance(parsed_data, list) and len(parsed_data) == 1 and isinstance(parsed_data[0], dict):
+                parsed_data = parsed_data[0]
+            if not isinstance(parsed_data, dict) or not parsed_data:
+                raise LLMRoutingError(
+                    f"Expected non-empty JSON object from {candidate_model} for {call_tag}, got {type(parsed_data).__name__}",
+                    status_code=503,
+                )
+
+            # Handle case where model wraps response in key matching schema name or data/result
+            if hasattr(schema_class, "model_fields"):
+                target_fields = set(schema_class.model_fields.keys())
+                if not target_fields.intersection(parsed_data.keys()):
+                    for wrapper_key in ["data", "result", "analysis", schema_class.__name__, schema_class.__name__.lower()]:
+                        if wrapper_key in parsed_data and isinstance(parsed_data[wrapper_key], dict):
+                            if target_fields.intersection(parsed_data[wrapper_key].keys()):
+                                parsed_data = parsed_data[wrapper_key]
+                                break
+
+            validated = schema_class.model_validate(parsed_data)
+            was_repaired = candidate_repaired
             break
         except litellm_mod.AuthenticationError as exc:
             raise LLMRoutingError(
@@ -285,43 +331,16 @@ def analyse_document(
                 status_code=401,
             ) from exc
         except Exception as exc:
-            logger.warning("LLM call attempt failed on %s: %s", candidate_model, exc)
+            logger.warning("LLM call attempt failed on %s for %s: %s", candidate_model, call_tag, exc)
             last_error = exc
             continue
 
-    if response is None:
+    if validated is None:
         raise LLMRoutingError(
             f"Call '{call_tag}' failed: All candidate models failed. Last error: {last_error}",
-            status_code=502,
+            status_code=503,
         )
 
-    raw_json = _extract_json_from_response(response)
-    was_repaired = False
-    try:
-        parsed_data = json.loads(raw_json)
-    except Exception as exc:
-        logger.warning("Standard json.loads failed for %s: %s. Attempting repair with json_repair...", call_tag, exc)
-        try:
-            import json_repair
-            parsed_data = json_repair.loads(raw_json)
-            was_repaired = True
-            logger.info("Successfully recovered JSON for %s using json_repair", call_tag)
-        except Exception as repair_exc:
-            logger.error("json_repair also failed for %s: %s", call_tag, repair_exc)
-            raise LLMParseError(f"Call '{call_tag}' failed: Invalid JSON returned: {exc}", raw_response=raw_json) from repair_exc
-
-    # Handle case where model wraps response in key matching schema name or data/result
-    if isinstance(parsed_data, dict) and hasattr(schema_class, "model_fields"):
-        target_fields = set(schema_class.model_fields.keys())
-        if not target_fields.intersection(parsed_data.keys()):
-            for wrapper_key in ["data", "result", "analysis", schema_class.__name__, schema_class.__name__.lower()]:
-                if wrapper_key in parsed_data and isinstance(parsed_data[wrapper_key], dict):
-                    if target_fields.intersection(parsed_data[wrapper_key].keys()):
-                        parsed_data = parsed_data[wrapper_key]
-                        break
-
-    # Validate against Pydantic schema
-    validated = schema_class.model_validate(parsed_data)
     try:
         object.__setattr__(validated, "_json_repaired", was_repaired)
     except Exception:

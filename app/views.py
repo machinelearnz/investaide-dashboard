@@ -23,11 +23,22 @@ from django.conf import settings
 import datetime as dt
 
 
+_TICKER_SEARCH_SESSION = None
+
+
+def _get_ticker_search_session():
+    global _TICKER_SEARCH_SESSION
+    if _TICKER_SEARCH_SESSION is None:
+        from curl_cffi import requests as cffi_req
+        _TICKER_SEARCH_SESSION = cffi_req.Session(impersonate="chrome")
+    return _TICKER_SEARCH_SESSION
+
+
 def ticker_search(request):
     """
     Live ticker search API for autocomplete.
     Searches preconfigured local database (~700 stocks) first for instant response,
-    then queries Yahoo Finance search API for any newly listed or global equities.
+    then queries Yahoo Finance search API (when len(q) >= 3) with a strict timeout.
     """
     q = request.GET.get('q', '').strip()
     if not q or len(q) < 1:
@@ -82,14 +93,13 @@ def ticker_search(request):
     except Exception as e:
         print(f"Local ticker search note: {e}")
 
-    # 2. Yahoo Finance Search (if fewer than 6 local results, or to find newly listed/global stocks)
-    if len(results) < 6:
+    # 2. Yahoo Finance Search (only when >= 3 chars and < 6 local results, with strict 2s timeout)
+    if len(results) < 6 and len(q) >= 3:
         try:
-            from curl_cffi import requests as cffi_req
-            session = cffi_req.Session(impersonate="chrome")
+            session = _get_ticker_search_session()
             enc_q = urllib.parse.quote_plus(q)
             url = f"https://query2.finance.yahoo.com/v1/finance/search?q={enc_q}&quotesCount=8&newsCount=0&region=IN&lang=en-IN"
-            r = session.get(url, timeout=3)
+            r = session.get(url, timeout=2)
             if r.status_code == 200:
                 data = r.json()
                 quotes = data.get('quotes', [])
@@ -180,39 +190,11 @@ def index(request):
         ben = resolve_benchmark_id(ben)
         bench_spec = get_benchmark_spec(ben)
         ben_name = bench_spec["label"]
-        si_name = ia_sinfo.stock_name_code_map.get(si, [None, None, None])[2]
-        if not si_name:
-            try:
-                import yfinance as yf
-                _sess = None
-                try:
-                    from curl_cffi import requests as cffi_req
-                    _sess = cffi_req.Session(impersonate="chrome")
-                except Exception:
-                    pass
-                _t = yf.Ticker(si, session=_sess) if _sess else yf.Ticker(si)
-                _inf = _t.info or {}
-                si_name = _inf.get('shortName') or _inf.get('longName') or si
-            except Exception:
-                si_name = si
+        si_name = ia_stockcharts.ia_get_security_display_name(si)
 
         has_secondary = bool(si2 and str(si2).strip().upper() not in ["", "NA", "NONE"])
         if has_secondary:
-            si2_name = ia_sinfo.stock_name_code_map.get(si2, [None, None, None])[2]
-            if not si2_name:
-                try:
-                    import yfinance as yf
-                    _sess = None
-                    try:
-                        from curl_cffi import requests as cffi_req
-                        _sess = cffi_req.Session(impersonate="chrome")
-                    except Exception:
-                        pass
-                    _t2 = yf.Ticker(si2, session=_sess) if _sess else yf.Ticker(si2)
-                    _inf2 = _t2.info or {}
-                    si2_name = _inf2.get('shortName') or _inf2.get('longName') or si2
-                except Exception:
-                    si2_name = si2
+            si2_name = ia_stockcharts.ia_get_security_display_name(si2)
 
             message = f"Compare : {ben_name} vs. {si_name} vs. {si2_name} across {cycle_name}"
             stock_input_list = [ben, si, si2]
@@ -273,6 +255,12 @@ def index(request):
         except Exception as e:
             print(f"Warning: Failed to generate PoV payload: {e}")
             pov_data_json = ""
+
+        # Prune stale multi-stock DataFrames / HTML blobs after assembling contexts
+        try:
+            ia_stockcharts.ia_prune_session_caches([si, si2 if has_secondary else None])
+        except Exception:
+            pass
 
     else:
         print("%%%%", "Here3")

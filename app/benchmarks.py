@@ -237,7 +237,16 @@ def normalize_daily_series(raw_series: Optional[pd.Series]) -> pd.Series:
 
 
 def download_yfinance_close(ticker: str, start_date: Any, end_date: Any) -> pd.Series:
-    """Fetch daily Close/Adj Close series from yfinance with Ticker.history fallback."""
+    """Fetch daily Close/Adj Close series from yfinance with Ticker.history fallback and 15m cache."""
+    cache_key = f"ia_bench_close:{ticker}:{str(start_date)[:10]}:{str(end_date)[:10]}"
+    try:
+        from django.core.cache import cache
+        cached = cache.get(cache_key)
+        if cached is not None and isinstance(cached, pd.Series) and not cached.empty:
+            return cached.copy()
+    except Exception:
+        cache = None
+
     temp_data = None
     try:
         downloaded = yf.download(ticker, start=start_date, end=end_date, progress=False)
@@ -273,7 +282,14 @@ def download_yfinance_close(ticker: str, start_date: Any, end_date: Any) -> pd.S
 
     if temp_data is None:
         return pd.Series(dtype=float)
-    return normalize_daily_series(temp_data)
+    norm_s = normalize_daily_series(temp_data)
+    if not norm_s.empty:
+        try:
+            from django.core.cache import cache
+            cache.set(cache_key, norm_s, timeout=900)
+        except Exception:
+            pass
+    return norm_s
 
 
 def align_to_nse_calendar(

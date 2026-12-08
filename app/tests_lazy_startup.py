@@ -76,10 +76,10 @@ class LazyStartupIsolationTests(TestCase):
         with open(conf_path, "r", encoding="utf-8") as fh:
             exec(fh.read(), ns)
         self.assertEqual(ns["workers"], 1)
-        self.assertEqual(ns["threads"], 4)
+        self.assertEqual(ns["threads"], 2)
         self.assertEqual(ns["worker_class"], "gthread")
         self.assertEqual(ns["timeout"], 120)
         self.assertEqual(ns["graceful_timeout"], 30)
         self.assertEqual(ns["keepalive"], 5)
-        self.assertEqual(ns["max_requests"], 150)
-        self.assertEqual(ns["max_requests_jitter"], 25)
+        self.assertEqual(ns["max_requests"], 15)
+        self.assertEqual(ns["max_requests_jitter"], 3)

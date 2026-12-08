@@ -3,12 +3,12 @@
     "ticker": "BAJAJ-AUTO.NS",
     "sname": "BAJAJ AUTO LTD.",
     "target_low": 9259.0,
-    "target_median": 11977.5,
-    "target_mean": 12051.833,
+    "target_median": 12000.0,
+    "target_mean": 12065.293,
     "target_high": 14300.0,
-    "forward_eps": 505.14816,
-    "forward_pe": 20.756287,
-    "trailing_pe": 22.36609,
+    "forward_eps": 506.92606,
+    "forward_pe": 20.219912,
+    "trailing_pe": 21.864334,
     "is_consensus": true
   },
   "HEROMOTOCO.NS": {
@@ -43,8 +43,8 @@
     "target_mean": 319.9091,
     "target_high": 440.0,
     "forward_eps": 16.47688,
-    "forward_pe": 18.49258,
-    "trailing_pe": 20.218979,
+    "forward_pe": 18.14664,
+    "trailing_pe": 19.840744,
     "is_consensus": true
   },
   "GODFRYPHLP.NS": {
@@ -187,8 +187,8 @@
     "target_mean": 1388.1578,
     "target_high": 1750.0,
     "forward_eps": 27.03121,
-    "forward_pe": 47.149204,
-    "trailing_pe": 69.56878,
+    "forward_pe": 47.508045,
+    "trailing_pe": 70.09825,
     "is_consensus": true
   },
   "EICHERMOT.NS": {
@@ -196,11 +196,11 @@
     "sname": "EICHER MOTORS LTD.",
     "target_low": 7100.0,
     "target_median": 8700.0,
-    "target_mean": 8530.625,
+    "target_mean": 8554.375,
     "target_high": 9500.0,
-    "forward_eps": 275.8398,
-    "forward_pe": 29.654892,
-    "trailing_pe": 37.617844,
+    "forward_eps": 275.88193,
+    "forward_pe": 29.889599,
+    "trailing_pe": 37.92136,
     "is_consensus": true
   },
   "SHREECEM.NS": {
@@ -417,6 +417,30 @@
     "forward_eps": 10.07716,
     "forward_pe": 19.519388,
     "trailing_pe": 26.122177,
+    "is_consensus": true
+  },
+  "BATAINDIA.NS": {
+    "ticker": "BATAINDIA.NS",
+    "sname": "BATA INDIA LTD.",
+    "target_low": 550.0,
+    "target_median": 652.0,
+    "target_mean": 658.3571,
+    "target_high": 852.0,
+    "forward_eps": 20.31714,
+    "forward_pe": 30.67607,
+    "trailing_pe": 53.26923,
+    "is_consensus": true
+  },
+  "PGHH.NS": {
+    "ticker": "PGHH.NS",
+    "sname": "PROCTER & GAMBLE HYGIENE & HEALTH CARE LTD.",
+    "target_low": 8000.0,
+    "target_median": 10084.0,
+    "target_mean": 10084.0,
+    "target_high": 12168.0,
+    "forward_eps": 295.0,
+    "forward_pe": 23.928814,
+    "trailing_pe": 29.502235,
     "is_consensus": true
   }
 }

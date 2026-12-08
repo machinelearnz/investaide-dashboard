@@ -271,7 +271,7 @@ def build_volatility_shocks_plotly_chart(vol_analysis):
     med1 = m1['median_vol_ratio']
     fig.add_trace(go.Scatter(
         x=m1['rel_vol_ratio'].index,
-        y=m1['rel_vol_ratio'],
+        y=np.round(m1['rel_vol_ratio'].astype(float), 3),
         name=f"{p1_name} / {b_name} Vol Ratio (Med: {med1:.2f}x)",
         mode="lines",
         line=dict(color=c_primary, width=2.2),
@@ -290,7 +290,7 @@ def build_volatility_shocks_plotly_chart(vol_analysis):
         med2 = m2['median_vol_ratio']
         fig.add_trace(go.Scatter(
             x=m2['rel_vol_ratio'].index,
-            y=m2['rel_vol_ratio'],
+            y=np.round(m2['rel_vol_ratio'].astype(float), 3),
             name=f"{p2_name} / {b_name} Vol Ratio (Med: {med2:.2f}x)",
             mode="lines",
             line=dict(color=c_secondary, width=2.0),
@@ -373,7 +373,7 @@ def build_volatility_shocks_plotly_chart(vol_analysis):
     # Benchmark Annualized Vol
     fig.add_trace(go.Scatter(
         x=m1['bench_vol_20d_sma5'].index,
-        y=m1['bench_vol_20d_sma5'],
+        y=np.round(m1['bench_vol_20d_sma5'].astype(float), 2),
         name=f"{b_name} Vol (%)",
         mode="lines",
         line=dict(color=c_bench, width=1.5, dash="dash"),
@@ -383,7 +383,7 @@ def build_volatility_shocks_plotly_chart(vol_analysis):
     # Primary Annualized Vol
     fig.add_trace(go.Scatter(
         x=m1['vol_20d_sma5'].index,
-        y=m1['vol_20d_sma5'],
+        y=np.round(m1['vol_20d_sma5'].astype(float), 2),
         name=f"{p1_name} Vol (%)",
         mode="lines",
         line=dict(color=c_primary, width=1.8),
@@ -394,7 +394,7 @@ def build_volatility_shocks_plotly_chart(vol_analysis):
     if has_sec and m2:
         fig.add_trace(go.Scatter(
             x=m2['vol_20d_sma5'].index,
-            y=m2['vol_20d_sma5'],
+            y=np.round(m2['vol_20d_sma5'].astype(float), 2),
             name=f"{p2_name} Vol (%)",
             mode="lines",
             line=dict(color=c_secondary, width=1.8),

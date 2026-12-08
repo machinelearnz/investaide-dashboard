@@ -40,6 +40,131 @@ _LAST_SECURITY_EXPECTATIONS = {}
 _LAST_SECURITY_STATEMENTS = {}
 _LAST_REPORT_DATA = {}
 _LAST_VOLUME_DF = pd.DataFrame()
+_SHARED_YF_SESSION = None
+
+
+def _get_shared_yf_session():
+    """Reuse one Chrome-impersonated curl_cffi Session across yfinance lookups."""
+    global _SHARED_YF_SESSION
+    if _SHARED_YF_SESSION is None:
+        try:
+            from curl_cffi import requests as cffi_req
+            _SHARED_YF_SESSION = cffi_req.Session(impersonate="chrome")
+        except Exception:
+            _SHARED_YF_SESSION = False
+    return _SHARED_YF_SESSION or None
+
+
+def _safe_cache_get(key):
+    try:
+        from django.core.cache import cache
+        return cache.get(key)
+    except Exception:
+        return None
+
+
+def _safe_cache_set(key, val, timeout=900):
+    try:
+        from django.core.cache import cache
+        cache.set(key, val, timeout=timeout)
+    except Exception:
+        pass
+
+
+def ia_prune_session_caches(keep_tickers=None):
+    """Retain only active request tickers in module globals and drop large transient blobs."""
+    global _LAST_SECURITY_DATA, _LAST_SECURITY_EXPECTATIONS, _LAST_SECURITY_STATEMENTS, _LAST_VOLUME_DF
+    keep_set = {str(t).strip() for t in (keep_tickers or []) if t and str(t).strip().upper() != "NA"}
+    for store in (_LAST_SECURITY_DATA, _LAST_SECURITY_EXPECTATIONS, _LAST_SECURITY_STATEMENTS):
+        stale = [k for k in list(store.keys()) if k not in keep_set]
+        for k in stale:
+            store.pop(k, None)
+    if isinstance(_LAST_REPORT_DATA, dict):
+        _LAST_REPORT_DATA.pop('plot_div_vol_shock', None)
+    _LAST_VOLUME_DF = pd.DataFrame()
+
+
+def ia_get_ticker_statements(ticker_symbol):
+    """Fetch and 15m-cache Yahoo annual & quarterly statements once per ticker."""
+    if not ticker_symbol:
+        return {}
+    ckey = f"ia_stmt:{ticker_symbol}"
+    cached = _safe_cache_get(ckey)
+    if isinstance(cached, dict) and cached:
+        return cached
+
+    t = yf.Ticker(ticker_symbol)
+    raw_inc_ann = _get_stmt(t, 'income_stmt', 'financials')
+    raw_inc_qtr = _get_stmt(t, 'quarterly_income_stmt', 'quarterly_financials')
+    raw_bs_ann = _get_stmt(t, 'balance_sheet')
+    raw_bs_qtr = _get_stmt(t, 'quarterly_balance_sheet')
+    raw_cf_ann = _get_stmt(t, 'cash_flow', 'cashflow')
+    raw_cf_qtr = _get_stmt(t, 'quarterly_cash_flow')
+    fin_curr = None
+    try:
+        fin_curr = t.info.get("financialCurrency") if hasattr(t, "info") and t.info else None
+    except Exception:
+        pass
+
+    bundle = {
+        'raw_inc_ann': raw_inc_ann,
+        'raw_inc_qtr': raw_inc_qtr,
+        'raw_bs_ann': raw_bs_ann,
+        'raw_bs_qtr': raw_bs_qtr,
+        'raw_cf_ann': raw_cf_ann,
+        'raw_cf_qtr': raw_cf_qtr,
+        'financial_currency': fin_curr,
+    }
+    if any(df is not None and not df.empty for df in (raw_inc_ann, raw_inc_qtr, raw_bs_ann, raw_bs_qtr, raw_cf_ann, raw_cf_qtr)):
+        _safe_cache_set(ckey, bundle, timeout=900)
+    return bundle
+
+
+def ia_get_ticker_meta(ticker_symbol):
+    """Fetch and 15m-cache Yahoo info + fast_info using shared Chrome session."""
+    if not ticker_symbol:
+        return {}, {}
+    ckey = f"ia_meta:{ticker_symbol}"
+    cached = _safe_cache_get(ckey)
+    if isinstance(cached, dict) and 'info' in cached:
+        return cached.get('info', {}), cached.get('fast_info', {})
+
+    sess = _get_shared_yf_session()
+    t = yf.Ticker(ticker_symbol, session=sess) if sess else yf.Ticker(ticker_symbol)
+    info = {}
+    fast_info = {}
+    try:
+        raw_info = t.info or {}
+        if isinstance(raw_info, dict):
+            info = raw_info
+    except Exception as e:
+        print(f"Warning: t.info failed for {ticker_symbol}: {e}")
+    try:
+        raw_fi = t.fast_info
+        if raw_fi:
+            fast_info = dict(raw_fi) if isinstance(raw_fi, dict) else {
+                k: raw_fi.get(k) for k in ("marketCap", "market_cap", "lastPrice", "last_price", "shares") if raw_fi.get(k) is not None
+            }
+    except Exception:
+        pass
+
+    if info or fast_info:
+        _safe_cache_set(ckey, {'info': info, 'fast_info': fast_info}, timeout=900)
+    return info, fast_info
+
+
+def ia_get_security_display_name(ticker_symbol):
+    """Resolve clean display name from local map or cached Yahoo metadata."""
+    if not ticker_symbol:
+        return ""
+    local = ia_sinfo.stock_name_code_map.get(ticker_symbol, [None, None, None])[2]
+    if local:
+        return local
+    try:
+        info, _ = ia_get_ticker_meta(ticker_symbol)
+        return info.get('shortName') or info.get('longName') or ticker_symbol
+    except Exception:
+        return ticker_symbol
 
 def _load_consensus_cache(ticker):
     try:
@@ -1005,7 +1130,13 @@ def ia_get_cycle_dates(prices_df, bear_decline):
 
 
 def _download_single_equity_series(ticker, sdate, edate):
-    """Download price and volume series for a single ticker via yfinance / pandas_datareader."""
+    """Download price and volume series for a single ticker via yfinance / pandas_datareader (15m cached)."""
+    ckey = f"ia_ohlcv:{ticker}:{str(sdate)[:10]}:{str(edate)[:10]}"
+    cached = _safe_cache_get(ckey)
+    if isinstance(cached, tuple) and len(cached) == 2 and cached[0] is not None and not cached[0].empty:
+        c_vol = cached[1].copy() if cached[1] is not None else None
+        return cached[0].copy(), c_vol
+
     temp_data = None
     temp_vol = None
     try:
@@ -1036,7 +1167,8 @@ def _download_single_equity_series(ticker, sdate, edate):
 
     if temp_data is None or temp_data.empty:
         try:
-            t = yf.Ticker(ticker)
+            sess = _get_shared_yf_session()
+            t = yf.Ticker(ticker, session=sess) if sess else yf.Ticker(ticker)
             hist = t.history(start=sdate, end=edate)
             if hist is not None and not hist.empty:
                 if isinstance(hist.columns, pd.MultiIndex):
@@ -1079,6 +1211,8 @@ def _download_single_equity_series(ticker, sdate, edate):
             temp_data = None
             temp_vol = None
 
+    if temp_data is not None and not temp_data.empty:
+        _safe_cache_set(ckey, (temp_data, temp_vol), timeout=900)
     return temp_data, temp_vol
 
 
@@ -1379,11 +1513,16 @@ def ia_map_indian_fiscal_quarter(dt_val, is_period_end: bool = False) -> str:
 
 def ia_get_earnings_data(ticker_symbol):
     """
-    Retrieves quarterly earnings dates and Reported EPS using yfinance,
+    Retrieves quarterly earnings dates and Reported EPS using yfinance (15m cached),
     computes rolling 4-quarter TTM EPS, and returns (earnings_df, ttm_eps_series).
     """
     if not ticker_symbol:
         return pd.DataFrame(), pd.Series(dtype=float), pd.Series(dtype=float)
+
+    ckey = f"ia_earn:{ticker_symbol}"
+    cached = _safe_cache_get(ckey)
+    if isinstance(cached, tuple) and len(cached) == 3 and cached[0] is not None and not cached[0].empty:
+        return cached[0].copy(), cached[1].copy(), cached[2].copy()
 
     try:
         t = yf.Ticker(ticker_symbol)
@@ -1436,6 +1575,8 @@ def ia_get_earnings_data(ticker_symbol):
             })
 
         eps_df = pd.DataFrame(eps_records)
+        if not eps_df.empty:
+            _safe_cache_set(ckey, (eps_df, ttm_eps, yoy_growth), timeout=900)
         return eps_df, ttm_eps, yoy_growth
     except Exception:
         return pd.DataFrame(), pd.Series(dtype=float), pd.Series(dtype=float)
@@ -2729,13 +2870,13 @@ def ia_go_annual_financial_trends_chart(ticker_symbol, sname=None, raw_inc=None,
 
     try:
         if raw_inc is None or raw_bs is None or raw_cf is None:
-            t = yf.Ticker(ticker_symbol)
+            bundle = ia_get_ticker_statements(ticker_symbol)
             if raw_inc is None:
-                raw_inc = _get_stmt(t, 'income_stmt', 'financials')
+                raw_inc = bundle.get('raw_inc_ann')
             if raw_bs is None:
-                raw_bs = _get_stmt(t, 'balance_sheet')
+                raw_bs = bundle.get('raw_bs_ann')
             if raw_cf is None:
-                raw_cf = _get_stmt(t, 'cash_flow', 'cashflow')
+                raw_cf = bundle.get('raw_cf_ann')
     except Exception as e:
         print(f"Error fetching data for annual trends chart ({ticker_symbol}): {e}")
         return ""
@@ -2899,19 +3040,14 @@ def ia_get_company_financials_widget(ticker_symbol, sname=None):
             sname = str(ticker_symbol).replace(".NS", "").replace(".BO", "")
 
     try:
-        t = yf.Ticker(ticker_symbol)
-        raw_inc_ann = _get_stmt(t, 'income_stmt', 'financials')
-        raw_inc_qtr = _get_stmt(t, 'quarterly_income_stmt', 'quarterly_financials')
-        raw_bs_ann = _get_stmt(t, 'balance_sheet')
-        raw_bs_qtr = _get_stmt(t, 'quarterly_balance_sheet')
-        raw_cf_ann = _get_stmt(t, 'cash_flow', 'cashflow')
-        raw_cf_qtr = _get_stmt(t, 'quarterly_cash_flow')
-
-        fin_curr = None
-        try:
-            fin_curr = t.info.get("financialCurrency") if hasattr(t, "info") and t.info else None
-        except Exception:
-            pass
+        bundle = ia_get_ticker_statements(ticker_symbol)
+        raw_inc_ann = bundle.get('raw_inc_ann')
+        raw_inc_qtr = bundle.get('raw_inc_qtr')
+        raw_bs_ann = bundle.get('raw_bs_ann')
+        raw_bs_qtr = bundle.get('raw_bs_qtr')
+        raw_cf_ann = bundle.get('raw_cf_ann')
+        raw_cf_qtr = bundle.get('raw_cf_qtr')
+        fin_curr = bundle.get('financial_currency')
 
         global _LAST_SECURITY_STATEMENTS
         _LAST_SECURITY_STATEMENTS[ticker_symbol] = {
@@ -3144,29 +3280,7 @@ def ia_get_security_expectations_widget(ticker_symbol, sname=None):
     info = {}
     fast_info = {}
     try:
-        # Use curl_cffi Chrome impersonation session so Yahoo Finance returns full
-        # consensus data (forwardEps, targetMeanPrice, etc.) even from cloud/datacenter
-        # IPs (e.g. Render Free Tier). Without this, Yahoo silently strips analyst fields.
-        _yf_session = None
-        try:
-            from curl_cffi import requests as cffi_req
-            _yf_session = cffi_req.Session(impersonate="chrome")
-        except Exception:
-            pass  # curl_cffi unavailable — fall through to plain yf.Ticker
-
-        t = yf.Ticker(ticker_symbol, session=_yf_session) if _yf_session else yf.Ticker(ticker_symbol)
-        try:
-            info = t.info or {}
-            if not isinstance(info, dict):
-                info = {}
-        except Exception as e:
-            print(f"Warning: t.info failed for {ticker_symbol}: {e}")
-            info = {}
-
-        try:
-            fast_info = t.fast_info or {}
-        except Exception:
-            fast_info = {}
+        info, fast_info = ia_get_ticker_meta(ticker_symbol)
     except Exception as e:
         print(f"Error initializing ticker for {ticker_symbol}: {e}")
         return ""
@@ -4011,11 +4125,30 @@ def ia_go_graph(prices_df, mode, m2, y_scale, title, pe_data=None, benchmark_spe
             trace.yaxis = "y2"
             fig.add_trace(trace)
 
-    # Contrast shading during bear/recession cycles
-    if mode == 1 and has_phase:
+    def _round_plot_vals(vals, decimals=2):
+        try:
+            return np.round(np.asarray(vals, dtype=float), decimals)
+        except Exception:
+            return vals
+
+    # Contrast shading during bear/recession cycles (compressed to step boundaries)
+    if mode == 1 and has_phase and len(prices_df.index) > 0:
+        p_arr = np.asarray(prices_df['Phase'].fillna(0).values, dtype=float)
+        n_ph = len(p_arr)
+        if n_ph > 2:
+            edge_mask = np.zeros(n_ph, dtype=bool)
+            edge_mask[0] = True
+            edge_mask[-1] = True
+            edge_mask[1:] |= (p_arr[1:] != p_arr[:-1])
+            edge_mask[:-1] |= (p_arr[:-1] != p_arr[1:])
+            ph_x = prices_df.index[edge_mask]
+            ph_y = np.round(mx * 1.05, 0) * p_arr[edge_mask]
+        else:
+            ph_x = prices_df.index
+            ph_y = np.round(mx * 1.05, 0) * p_arr
         _add_primary_trace(go.Scatter(
-            x=prices_df.index,
-            y=(round(mx * 1.05, 0)) * prices_df['Phase'],
+            x=ph_x,
+            y=ph_y,
             line=dict(color='rgba(244, 63, 94, 0.28)', width=1, dash='dot'),
             fill='tozeroy',
             fillcolor='rgba(244, 63, 94, 0.12)',
@@ -4071,21 +4204,11 @@ def ia_go_graph(prices_df, mode, m2, y_scale, title, pe_data=None, benchmark_spe
             if col_series.empty:
                 continue
 
-            n_pts = len(col_series)
-            marker_sizes = [0] * (n_pts - 1) + [8] if n_pts > 1 else [8]
-            marker_widths = [0] * (n_pts - 1) + [1.8] if n_pts > 1 else [1.8]
-
             _add_primary_trace(go.Scatter(
                 x=col_series.index,
-                y=col_series.values,
+                y=_round_plot_vals(col_series.values, 2),
                 line=dict(color=cur_color, width=2.2),
-                mode='lines+markers',
-                marker=dict(
-                    size=marker_sizes,
-                    color=cur_color,
-                    symbol='circle',
-                    line=dict(width=marker_widths, color='#FFFFFF')
-                ),
+                mode='lines',
                 name=display_name,
                 legendgroup=group_name,
                 showlegend=(ctr < num_assets),
@@ -4127,21 +4250,11 @@ def ia_go_graph(prices_df, mode, m2, y_scale, title, pe_data=None, benchmark_spe
             show_leg = (grp_name not in seen_rel_groups)
             seen_rel_groups.add(grp_name)
 
-            n_pts = len(col_series)
-            marker_sizes = [0] * (n_pts - 1) + [8] if n_pts > 1 else [8]
-            marker_widths = [0] * (n_pts - 1) + [1.8] if n_pts > 1 else [1.8]
-
             _add_relval_trace(go.Scatter(
                 x=col_series.index,
-                y=col_series.values,
+                y=_round_plot_vals(col_series.values, 3),
                 line=dict(color=r_color, width=2.2),
-                mode='lines+markers',
-                marker=dict(
-                    size=marker_sizes,
-                    color=r_color,
-                    symbol='circle',
-                    line=dict(width=marker_widths, color='#FFFFFF')
-                ),
+                mode='lines',
                 name=rel_label,
                 legendgroup=grp_name,
                 showlegend=show_leg,
@@ -4167,21 +4280,11 @@ def ia_go_graph(prices_df, mode, m2, y_scale, title, pe_data=None, benchmark_spe
             if col_series.empty:
                 continue
 
-            n_pts = len(col_series)
-            marker_sizes = [0] * (n_pts - 1) + [8] if n_pts > 1 else [8]
-            marker_widths = [0] * (n_pts - 1) + [1.8] if n_pts > 1 else [1.8]
-
             _add_primary_trace(go.Scatter(
                 x=col_series.index,
-                y=col_series.values,
+                y=_round_plot_vals(col_series.values, 2),
                 line=dict(color=COLOR_BENCHMARK, width=2.2),
-                mode='lines+markers',
-                marker=dict(
-                    size=marker_sizes,
-                    color=COLOR_BENCHMARK,
-                    symbol='circle',
-                    line=dict(width=marker_widths, color='#FFFFFF')
-                ),
+                mode='lines',
                 name=display_name,
                 hovertemplate=bench_hover
             ))
@@ -4193,21 +4296,11 @@ def ia_go_graph(prices_df, mode, m2, y_scale, title, pe_data=None, benchmark_spe
             if col_series.empty:
                 continue
 
-            n_pts = len(col_series)
-            marker_sizes = [0] * (n_pts - 1) + [8] if n_pts > 1 else [8]
-            marker_widths = [0] * (n_pts - 1) + [1.8] if n_pts > 1 else [1.8]
-
             _add_primary_trace(go.Scatter(
                 x=col_series.index,
-                y=col_series.values,
+                y=_round_plot_vals(col_series.values, 2),
                 line=dict(color=COLOR_STOCK, width=2.2),
-                mode='lines+markers',
-                marker=dict(
-                    size=marker_sizes,
-                    color=COLOR_STOCK,
-                    symbol='circle',
-                    line=dict(width=marker_widths, color='#FFFFFF')
-                ),
+                mode='lines',
                 name=display_name,
                 hovertemplate="%{fullData.name}: ₹%{y:,.2f}<extra></extra>"
             ))
@@ -4228,21 +4321,11 @@ def ia_go_graph(prices_df, mode, m2, y_scale, title, pe_data=None, benchmark_spe
             if col_series.empty:
                 continue
 
-            n_pts = len(col_series)
-            marker_sizes = [0] * (n_pts - 1) + [8] if n_pts > 1 else [8]
-            marker_widths = [0] * (n_pts - 1) + [1.8] if n_pts > 1 else [1.8]
-
             _add_primary_trace(go.Scatter(
                 x=col_series.index,
-                y=col_series.values,
+                y=_round_plot_vals(col_series.values, 2),
                 line=dict(color=cur_color, width=2.2),
-                mode='lines+markers',
-                marker=dict(
-                    size=marker_sizes,
-                    color=cur_color,
-                    symbol='circle',
-                    line=dict(width=marker_widths, color='#FFFFFF')
-                ),
+                mode='lines',
                 name=display_name,
                 hovertemplate="%{fullData.name}: %{y:.1f}<extra></extra>"
             ))
@@ -4253,21 +4336,12 @@ def ia_go_graph(prices_df, mode, m2, y_scale, title, pe_data=None, benchmark_spe
             if not rel_series1.empty:
                 sname1_disp = short_name(price_cols[1])
                 rel_title1 = f"Relative Value ({sname1_disp} / {bench_disp_m0})" if len(price_cols) >= 3 else f"Relative Value (Stock / {bench_disp_m0})"
-                n_pts = len(rel_series1)
-                marker_sizes = [0] * (n_pts - 1) + [8] if n_pts > 1 else [8]
-                marker_widths = [0] * (n_pts - 1) + [1.8] if n_pts > 1 else [1.8]
 
                 _add_relval_trace(go.Scatter(
                     x=rel_series1.index,
-                    y=rel_series1.values,
+                    y=_round_plot_vals(rel_series1.values, 3),
                     line=dict(color=COLOR_RELVAL, width=2.2),
-                    mode='lines+markers',
-                    marker=dict(
-                        size=marker_sizes,
-                        color=COLOR_RELVAL,
-                        symbol='circle',
-                        line=dict(width=marker_widths, color='#FFFFFF')
-                    ),
+                    mode='lines',
                     name=rel_title1,
                     visible="legendonly",
                     hovertemplate="%{fullData.name}: %{y:.2f}x<extra></extra>"
@@ -4279,21 +4353,12 @@ def ia_go_graph(prices_df, mode, m2, y_scale, title, pe_data=None, benchmark_spe
             if not rel_series2.empty:
                 sname2_disp = short_name(price_cols[2])
                 rel_title2 = f"Relative Value ({sname2_disp} / {bench_disp_m0})"
-                n_pts = len(rel_series2)
-                marker_sizes = [0] * (n_pts - 1) + [8] if n_pts > 1 else [8]
-                marker_widths = [0] * (n_pts - 1) + [1.8] if n_pts > 1 else [1.8]
 
                 _add_relval_trace(go.Scatter(
                     x=rel_series2.index,
-                    y=rel_series2.values,
+                    y=_round_plot_vals(rel_series2.values, 3),
                     line=dict(color=COLOR_RELVAL2, width=2.2),
-                    mode='lines+markers',
-                    marker=dict(
-                        size=marker_sizes,
-                        color=COLOR_RELVAL2,
-                        symbol='circle',
-                        line=dict(width=marker_widths, color='#FFFFFF')
-                    ),
+                    mode='lines',
                     name=rel_title2,
                     visible="legendonly",
                     hovertemplate="%{fullData.name}: %{y:.2f}x<extra></extra>"
@@ -4303,21 +4368,12 @@ def ia_go_graph(prices_df, mode, m2, y_scale, title, pe_data=None, benchmark_spe
             rel_series_pair = (prices_df[price_cols[1]] / prices_df[price_cols[2]].replace(0, np.nan)).dropna()
             if not rel_series_pair.empty:
                 rel_title_pair = f"Relative Value ({sname1_disp} / {sname2_disp})"
-                n_pts = len(rel_series_pair)
-                marker_sizes = [0] * (n_pts - 1) + [8] if n_pts > 1 else [8]
-                marker_widths = [0] * (n_pts - 1) + [1.8] if n_pts > 1 else [1.8]
 
                 _add_relval_trace(go.Scatter(
                     x=rel_series_pair.index,
-                    y=rel_series_pair.values,
+                    y=_round_plot_vals(rel_series_pair.values, 3),
                     line=dict(color=COLOR_RELVAL_PAIR, width=2.2),
-                    mode='lines+markers',
-                    marker=dict(
-                        size=marker_sizes,
-                        color=COLOR_RELVAL_PAIR,
-                        symbol='circle',
-                        line=dict(width=marker_widths, color='#FFFFFF')
-                    ),
+                    mode='lines',
                     name=rel_title_pair,
                     visible="legendonly",
                     hovertemplate="%{fullData.name}: %{y:.2f}x<extra></extra>"
@@ -4331,21 +4387,11 @@ def ia_go_graph(prices_df, mode, m2, y_scale, title, pe_data=None, benchmark_spe
             if col_series.empty:
                 continue
 
-            n_pts = len(col_series)
-            marker_sizes = [0] * (n_pts - 1) + [8] if n_pts > 1 else [8]
-            marker_widths = [0] * (n_pts - 1) + [1.8] if n_pts > 1 else [1.8]
-
             _add_primary_trace(go.Scatter(
                 x=col_series.index,
-                y=col_series.values,
+                y=_round_plot_vals(col_series.values, 2),
                 line=dict(color=cur_color, width=2.2),
-                mode='lines+markers',
-                marker=dict(
-                    size=marker_sizes,
-                    color=cur_color,
-                    symbol='circle',
-                    line=dict(width=marker_widths, color='#FFFFFF')
-                ),
+                mode='lines',
                 name=display_name,
                 hovertemplate="%{fullData.name}: ₹%{y:,.2f}<extra></extra>"
             ))
@@ -4383,11 +4429,12 @@ def ia_go_graph(prices_df, mode, m2, y_scale, title, pe_data=None, benchmark_spe
                 up_pe1 = p_dict1.get("upper_pe")
                 lo_pe1 = p_dict1.get("lower_pe")
 
-                # Single stock mode: render full +-1 SD corridor band
-                if not p_dict2 and up_pe1 is not None and lo_pe1 is not None:
+                # Single stock mode: render full +-1 SD corridor band (2-point span)
+                if not p_dict2 and up_pe1 is not None and lo_pe1 is not None and len(pe_series1) >= 2:
+                    band_x = [pe_series1.index[0], pe_series1.index[-1]]
                     fig.add_trace(go.Scatter(
-                        x=pe_series1.index,
-                        y=[up_pe1] * len(pe_series1),
+                        x=band_x,
+                        y=[round(float(up_pe1), 2), round(float(up_pe1), 2)],
                         line=dict(color="rgba(244, 63, 94, 0.45)", width=1, dash="dash"),
                         mode="lines",
                         name="+1 SD (Overvalued Band)",
@@ -4396,8 +4443,8 @@ def ia_go_graph(prices_df, mode, m2, y_scale, title, pe_data=None, benchmark_spe
                     ), row=2, col=1, secondary_y=False if has_peg else None)
 
                     fig.add_trace(go.Scatter(
-                        x=pe_series1.index,
-                        y=[lo_pe1] * len(pe_series1),
+                        x=band_x,
+                        y=[round(float(lo_pe1), 2), round(float(lo_pe1), 2)],
                         line=dict(color="rgba(52, 211, 153, 0.45)", width=1, dash="dash"),
                         fill='tonexty',
                         fillcolor='rgba(56, 189, 248, 0.05)',
@@ -4408,10 +4455,11 @@ def ia_go_graph(prices_df, mode, m2, y_scale, title, pe_data=None, benchmark_spe
                     ), row=2, col=1, secondary_y=False if has_peg else None)
 
                 # Primary Median PE Reference Line
-                if med_pe1 is not None and not np.isnan(med_pe1):
+                if med_pe1 is not None and not np.isnan(med_pe1) and len(pe_series1) >= 2:
+                    med1_r = round(float(med_pe1), 2)
                     fig.add_trace(go.Scatter(
-                        x=pe_series1.index,
-                        y=[med_pe1] * len(pe_series1),
+                        x=[pe_series1.index[0], pe_series1.index[-1]],
+                        y=[med1_r, med1_r],
                         line=dict(color="#C084FC" if p_dict2 else "#94A3B8", width=1.5, dash="dot"),
                         mode="lines",
                         name=f"[{sn1}] Median P/E ({med_pe1:.1f}x)" if p_dict2 else f"Median P/E ({med_pe1:.1f}x)",
@@ -4420,24 +4468,13 @@ def ia_go_graph(prices_df, mode, m2, y_scale, title, pe_data=None, benchmark_spe
                     ), row=2, col=1, secondary_y=False if has_peg else None)
 
                 # Primary TTM P/E Line
-                n_pe1 = len(pe_series1)
-                pe1_marker_sizes = [0] * (n_pe1 - 1) + [8] if n_pe1 > 1 else [8]
-                pe1_marker_widths = [0] * (n_pe1 - 1) + [1.8] if n_pe1 > 1 else [1.8]
-                pe1_hover = [f">150x ({v:.1f}x)" if v > 150 else f"{v:.1f}x" for v in pe_series1.values]
                 fig.add_trace(go.Scatter(
                     x=pe_series1.index,
-                    y=pe_series1.values,
-                    customdata=pe1_hover,
+                    y=_round_plot_vals(pe_series1.values, 2),
                     line=dict(color=COLOR_PE, width=2.2),
-                    mode="lines+markers",
-                    marker=dict(
-                        size=pe1_marker_sizes,
-                        color=COLOR_PE,
-                        symbol='circle',
-                        line=dict(width=pe1_marker_widths, color='#FFFFFF')
-                    ),
+                    mode="lines",
                     name=f"[{sn1}] TTM P/E" if p_dict2 else "TTM P/E Ratio",
-                    hovertemplate="%{fullData.name}: %{customdata}<extra></extra>"
+                    hovertemplate="%{fullData.name}: %{y:.1f}x<extra></extra>"
                 ), row=2, col=1, secondary_y=False if has_peg else None)
 
         # Secondary Security P/E Line
@@ -4445,10 +4482,11 @@ def ia_go_graph(prices_df, mode, m2, y_scale, title, pe_data=None, benchmark_spe
             pe_series2 = _align_series(p_dict2.get("daily_pe"))
             if not pe_series2.empty:
                 med_pe2 = p_dict2.get("median_pe")
-                if med_pe2 is not None and not np.isnan(med_pe2):
+                if med_pe2 is not None and not np.isnan(med_pe2) and len(pe_series2) >= 2:
+                    med2_r = round(float(med_pe2), 2)
                     fig.add_trace(go.Scatter(
-                        x=pe_series2.index,
-                        y=[med_pe2] * len(pe_series2),
+                        x=[pe_series2.index[0], pe_series2.index[-1]],
+                        y=[med2_r, med2_r],
                         line=dict(color=COLOR_PE2, width=1.5, dash="dot"),
                         mode="lines",
                         name=f"[{sn2}] Median P/E ({med_pe2:.1f}x)",
@@ -4456,39 +4494,29 @@ def ia_go_graph(prices_df, mode, m2, y_scale, title, pe_data=None, benchmark_spe
                         hovertemplate="%{fullData.name}: %{y:.1f}x<extra></extra>"
                     ), row=2, col=1, secondary_y=False if has_peg else None)
 
-                n_pe2 = len(pe_series2)
-                pe2_marker_sizes = [0] * (n_pe2 - 1) + [8] if n_pe2 > 1 else [8]
-                pe2_marker_widths = [0] * (n_pe2 - 1) + [1.8] if n_pe2 > 1 else [1.8]
-                pe2_hover = [f">150x ({v:.1f}x)" if v > 150 else f"{v:.1f}x" for v in pe_series2.values]
                 fig.add_trace(go.Scatter(
                     x=pe_series2.index,
-                    y=pe_series2.values,
-                    customdata=pe2_hover,
+                    y=_round_plot_vals(pe_series2.values, 2),
                     line=dict(color=COLOR_PE2, width=2.2),
-                    mode="lines+markers",
-                    marker=dict(
-                        size=pe2_marker_sizes,
-                        color=COLOR_PE2,
-                        symbol='circle',
-                        line=dict(width=pe2_marker_widths, color='#FFFFFF')
-                    ),
+                    mode="lines",
                     name=f"[{sn2}] TTM P/E",
-                    hovertemplate="%{fullData.name}: %{customdata}<extra></extra>"
+                    hovertemplate="%{fullData.name}: %{y:.1f}x<extra></extra>"
                 ), row=2, col=1, secondary_y=False if has_peg else None)
 
         # TTM PEG Ratio (Dual-Axis Sub-chart in Row 2)
         if has_peg:
             ref_idx = prices_df.index
-            # PEG = 1.0 (Fair Value) reference line
-            fig.add_trace(go.Scatter(
-                x=ref_idx,
-                y=[1.0] * len(ref_idx),
-                line=dict(color="rgba(45, 212, 191, 0.45)", width=1.2, dash="dash"),
-                mode="lines",
-                name="PEG = 1.0 (Fair Value)",
-                showlegend=False,
-                hoverinfo="skip"
-            ), row=2, col=1, secondary_y=True)
+            # PEG = 1.0 (Fair Value) reference line (2-point span)
+            if len(ref_idx) >= 2:
+                fig.add_trace(go.Scatter(
+                    x=[ref_idx[0], ref_idx[-1]],
+                    y=[1.0, 1.0],
+                    line=dict(color="rgba(45, 212, 191, 0.45)", width=1.2, dash="dash"),
+                    mode="lines",
+                    name="PEG = 1.0 (Fair Value)",
+                    showlegend=False,
+                    hoverinfo="skip"
+                ), row=2, col=1, secondary_y=True)
 
             if p_dict1 and p_dict1.get("daily_peg_plot") is not None:
                 peg_s1 = _align_series(p_dict1.get("daily_peg_plot"))
@@ -4496,10 +4524,11 @@ def ia_go_graph(prices_df, mode, m2, y_scale, title, pe_data=None, benchmark_spe
                     med_peg1 = p_dict1.get("median_peg")
                     if med_peg1 is None and not peg_s1.empty:
                         med_peg1 = float(peg_s1.median())
-                    if not p_dict2 and med_peg1 is not None and not np.isnan(med_peg1):
+                    if not p_dict2 and med_peg1 is not None and not np.isnan(med_peg1) and len(peg_s1) >= 2:
+                        mpg1_r = round(float(med_peg1), 2)
                         fig.add_trace(go.Scatter(
-                            x=peg_s1.index,
-                            y=[med_peg1] * len(peg_s1),
+                            x=[peg_s1.index[0], peg_s1.index[-1]],
+                            y=[mpg1_r, mpg1_r],
                             line=dict(color="#5EEAD4", width=1.5, dash="dot"),
                             mode="lines",
                             name=f"Median TTM PEG ({med_peg1:.2f}x)",
@@ -4507,15 +4536,11 @@ def ia_go_graph(prices_df, mode, m2, y_scale, title, pe_data=None, benchmark_spe
                             hovertemplate="%{fullData.name}: %{y:.2f}<extra></extra>"
                         ), row=2, col=1, secondary_y=True)
 
-                    n_peg1 = len(peg_s1)
-                    p1_ms = [0] * (n_peg1 - 1) + [8] if n_peg1 > 1 else [8]
-                    p1_mw = [0] * (n_peg1 - 1) + [1.8] if n_peg1 > 1 else [1.8]
                     fig.add_trace(go.Scatter(
                         x=peg_s1.index,
-                        y=peg_s1.values,
+                        y=_round_plot_vals(peg_s1.values, 2),
                         line=dict(color=COLOR_PEG, width=2.0),
-                        mode="lines+markers",
-                        marker=dict(size=p1_ms, color=COLOR_PEG, symbol='circle', line=dict(width=p1_mw, color='#FFFFFF')),
+                        mode="lines",
                         name=f"[{sn1}] TTM PEG" if p_dict2 else "TTM PEG Ratio",
                         hovertemplate="%{fullData.name}: %{y:.2f}<extra></extra>"
                     ), row=2, col=1, secondary_y=True)
@@ -4523,15 +4548,11 @@ def ia_go_graph(prices_df, mode, m2, y_scale, title, pe_data=None, benchmark_spe
             if p_dict2 and p_dict2.get("daily_peg_plot") is not None:
                 peg_s2 = _align_series(p_dict2.get("daily_peg_plot"))
                 if not peg_s2.empty:
-                    n_peg2 = len(peg_s2)
-                    p2_ms = [0] * (n_peg2 - 1) + [8] if n_peg2 > 1 else [8]
-                    p2_mw = [0] * (n_peg2 - 1) + [1.8] if n_peg2 > 1 else [1.8]
                     fig.add_trace(go.Scatter(
                         x=peg_s2.index,
-                        y=peg_s2.values,
+                        y=_round_plot_vals(peg_s2.values, 2),
                         line=dict(color=COLOR_PEG2, width=2.0),
-                        mode="lines+markers",
-                        marker=dict(size=p2_ms, color=COLOR_PEG2, symbol='circle', line=dict(width=p2_mw, color='#FFFFFF')),
+                        mode="lines",
                         name=f"[{sn2}] TTM PEG",
                         hovertemplate="%{fullData.name}: %{y:.2f}<extra></extra>"
                     ), row=2, col=1, secondary_y=True)

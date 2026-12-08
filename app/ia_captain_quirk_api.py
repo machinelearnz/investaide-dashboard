@@ -120,6 +120,8 @@ def captain_quirk_analyze(request: HttpRequest) -> JsonResponse:
     if not isinstance(context_json, dict):
         return JsonResponse({"error": "context_json must be an object."}, status=400)
 
+    from pydantic import ValidationError
+    from quirk_engine.llm_router import LLMRoutingError
     from quirk_engine.quirk_preprocessor import preprocess_investaide_json
     from quirk_engine.tavily_search import TAVILY_ENGINE
 
@@ -147,6 +149,10 @@ def captain_quirk_analyze(request: HttpRequest) -> JsonResponse:
             model=byok["model"] or None,
             priority_quirks=prep.get("priority_quirks"),
         )
+    except (LLMRoutingError, ValidationError) as exc:
+        logger.exception("Stage 1 Quirk Detection failed: %s", exc)
+        status_code = getattr(exc, "status_code", 503)
+        return JsonResponse({"error": f"Stage 1 Quirk Detection failed: {exc}"}, status=status_code)
     except Exception as exc:
         logger.exception("Stage 1 Quirk Detection failed: %s", exc)
         return JsonResponse({"error": f"Stage 1 Quirk Detection failed: {exc}"}, status=502)
@@ -200,6 +206,10 @@ def captain_quirk_analyze(request: HttpRequest) -> JsonResponse:
             api_key=byok["llm_key"],
             model=byok["model"] or None,
         )
+    except (LLMRoutingError, ValidationError) as exc:
+        logger.exception("Stage 3 Grounded Synthesis failed: %s", exc)
+        status_code = getattr(exc, "status_code", 503)
+        return JsonResponse({"error": f"Stage 3 Grounded Synthesis failed: {exc}"}, status=status_code)
     except Exception as exc:
         logger.exception("Stage 3 Grounded Synthesis failed: %s", exc)
         return JsonResponse({"error": f"Stage 3 Grounded Synthesis failed: {exc}"}, status=502)
@@ -544,7 +554,10 @@ def captain_quirk_chat(request: HttpRequest) -> JsonResponse:
             timeout=REQUEST_TIMEOUT,
             **api_key_kwargs,
         )
-        answer = response.choices[0].message.content.strip()
+        raw_msg = getattr(response.choices[0].message, "content", None) if getattr(response, "choices", None) else None
+        answer = (raw_msg or "").strip()
+        if not answer:
+            return JsonResponse({"error": "Chat model returned an empty response. Please try again."}, status=503)
     except Exception as exc:
         logger.exception("Chat completion failed: %s", exc)
         return JsonResponse({"error": f"Chat completion failed: {exc}"}, status=502)

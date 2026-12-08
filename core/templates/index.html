@@ -1532,10 +1532,19 @@ $(document).ready(function() {
     const $dropdown = $(dropdownSelector);
     let currentFocus = -1;
     let debounceTimer = null;
+    let activeXhr = null;
 
     if (!$input.length) return;
 
+    function abortPendingSearch() {
+      if (activeXhr && activeXhr.readyState !== 4) {
+        try { activeXhr.abort(); } catch (e) {}
+      }
+      activeXhr = null;
+    }
+
     function hideDropdown() {
+      abortPendingSearch();
       $dropdown.hide().empty();
       currentFocus = -1;
     }
@@ -1585,18 +1594,22 @@ $(document).ready(function() {
       }
 
       debounceTimer = setTimeout(function() {
-        $.ajax({
+        abortPendingSearch();
+        activeXhr = $.ajax({
           url: '{% url "ticker_search" %}',
           data: { q: query },
           dataType: 'json',
+          timeout: 3000,
           success: function(data) {
             renderResults(data.results);
           },
-          error: function() {
-            hideDropdown();
+          error: function(xhr, status) {
+            if (status !== 'abort') {
+              hideDropdown();
+            }
           }
         });
-      }, 200);
+      }, 350);
     });
 
     // Keyboard navigation
