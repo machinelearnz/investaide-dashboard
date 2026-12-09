@@ -387,10 +387,11 @@ def ia_plot_prices(stock_list, sdate, edate, y_scale, cycle_type="bull_bear"):
     norm_prices_df = ia_populate_cycle(norm_prices_df, cycles)
 
     # Primary Security Earnings & Valuation Multiples
+    from app.benchmarks import is_index_ticker
     stk_ticker = stock_list[1] if len(stock_list) > 1 else None
     eps_df, ttm_eps, yoy_growth = (pd.DataFrame(), pd.Series(dtype=float), pd.Series(dtype=float))
     pe_data = None
-    if stk_ticker and not prices_df.empty:
+    if stk_ticker and not prices_df.empty and not is_index_ticker(stk_ticker):
         eps_df, ttm_eps, yoy_growth = ia_get_earnings_data(stk_ticker)
         if not ttm_eps.empty and len(prices_df.columns) >= 2:
             pe_data = ia_calc_daily_pe(prices_df[prices_df.columns[1]], ttm_eps, yoy_growth=yoy_growth)
@@ -399,7 +400,7 @@ def ia_plot_prices(stock_list, sdate, edate, y_scale, cycle_type="bull_bear"):
     stk_ticker2 = stock_list[2] if (len(stock_list) > 2 and stock_list[2] and str(stock_list[2]).upper() != "NA") else None
     eps_df2, ttm_eps2, yoy_growth2 = (pd.DataFrame(), pd.Series(dtype=float), pd.Series(dtype=float))
     pe_data2 = None
-    if stk_ticker2 and not prices_df.empty and len(prices_df.columns) >= 3:
+    if stk_ticker2 and not prices_df.empty and len(prices_df.columns) >= 3 and not is_index_ticker(stk_ticker2):
         eps_df2, ttm_eps2, yoy_growth2 = ia_get_earnings_data(stk_ticker2)
         if not ttm_eps2.empty:
             pe_data2 = ia_calc_daily_pe(prices_df[prices_df.columns[2]], ttm_eps2, yoy_growth=yoy_growth2)

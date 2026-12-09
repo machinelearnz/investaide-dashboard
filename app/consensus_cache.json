@@ -439,8 +439,20 @@
     "target_mean": 10084.0,
     "target_high": 12168.0,
     "forward_eps": 295.0,
-    "forward_pe": 23.928814,
-    "trailing_pe": 29.502235,
+    "forward_pe": 23.789831,
+    "trailing_pe": 29.330881,
+    "is_consensus": true
+  },
+  "PGHL.NS": {
+    "ticker": "PGHL.NS",
+    "sname": "PROCTER & GAMBLE HEALTH LTD",
+    "target_low": 6680.0,
+    "target_median": 7230.0,
+    "target_mean": 7230.0,
+    "target_high": 7780.0,
+    "forward_eps": 268.46667,
+    "forward_pe": 21.429104,
+    "trailing_pe": 27.833954,
     "is_consensus": true
   }
 }

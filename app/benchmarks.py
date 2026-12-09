@@ -148,7 +148,155 @@ BENCHMARK_CATALOG: List[Dict[str, Any]] = [
         },
         "unit": "Base 100",
     },
+    # ------------------------------------------------------------------
+    # 4. Sector & Thematic Indices (NSE)
+    # ------------------------------------------------------------------
+    {
+        "id": "^NSEBANK",
+        "label": "Nifty Bank",
+        "short_label": "NIFTY BANK",
+        "group": "Sector Indices",
+        "category": "equity",
+        "type": "native",
+        "unit": "pts",
+    },
+    {
+        "id": "^CNXIT",
+        "label": "Nifty IT",
+        "short_label": "NIFTY IT",
+        "group": "Sector Indices",
+        "category": "equity",
+        "type": "native",
+        "unit": "pts",
+    },
+    {
+        "id": "^CNXFMCG",
+        "label": "Nifty FMCG",
+        "short_label": "NIFTY FMCG",
+        "group": "Sector Indices",
+        "category": "equity",
+        "type": "native",
+        "unit": "pts",
+    },
+    {
+        "id": "^CNXPHARMA",
+        "label": "Nifty Pharma",
+        "short_label": "NIFTY PHARMA",
+        "group": "Sector Indices",
+        "category": "equity",
+        "type": "native",
+        "unit": "pts",
+    },
+    {
+        "id": "^CNXAUTO",
+        "label": "Nifty Auto",
+        "short_label": "NIFTY AUTO",
+        "group": "Sector Indices",
+        "category": "equity",
+        "type": "native",
+        "unit": "pts",
+    },
+    {
+        "id": "^CNXMETAL",
+        "label": "Nifty Metal",
+        "short_label": "NIFTY METAL",
+        "group": "Sector Indices",
+        "category": "equity",
+        "type": "native",
+        "unit": "pts",
+    },
+    {
+        "id": "^CNXENERGY",
+        "label": "Nifty Energy",
+        "short_label": "NIFTY ENERGY",
+        "group": "Sector Indices",
+        "category": "equity",
+        "type": "native",
+        "unit": "pts",
+    },
+    {
+        "id": "^CNXREALTY",
+        "label": "Nifty Realty",
+        "short_label": "NIFTY REALTY",
+        "group": "Sector Indices",
+        "category": "equity",
+        "type": "native",
+        "unit": "pts",
+    },
+    {
+        "id": "NIFTY_FIN_SERVICE.NS",
+        "label": "Nifty Financial Services",
+        "short_label": "NIFTY FIN SERV",
+        "group": "Sector Indices",
+        "category": "equity",
+        "type": "native",
+        "unit": "pts",
+    },
+    {
+        "id": "^CNXINFRA",
+        "label": "Nifty Infra",
+        "short_label": "NIFTY INFRA",
+        "group": "Sector Indices",
+        "category": "equity",
+        "type": "native",
+        "unit": "pts",
+    },
+    {
+        "id": "^CNXPSUBANK",
+        "label": "Nifty PSU Bank",
+        "short_label": "NIFTY PSU BANK",
+        "group": "Sector Indices",
+        "category": "equity",
+        "type": "native",
+        "unit": "pts",
+    },
+    {
+        "id": "^CNXCONSUM",
+        "label": "Nifty India Consumption",
+        "short_label": "NIFTY CONSUMPTION",
+        "group": "Sector Indices",
+        "category": "equity",
+        "type": "native",
+        "unit": "pts",
+    },
+    {
+        "id": "^CNXPSE",
+        "label": "Nifty PSE",
+        "short_label": "NIFTY PSE",
+        "group": "Sector Indices",
+        "category": "equity",
+        "type": "native",
+        "unit": "pts",
+    },
+    {
+        "id": "^CNXMNC",
+        "label": "Nifty MNC",
+        "short_label": "NIFTY MNC",
+        "group": "Sector Indices",
+        "category": "equity",
+        "type": "native",
+        "unit": "pts",
+    },
 ]
+
+NON_CORPORATE_INDEX_TICKERS = {
+    "NIFTY_FIN_SERVICE.NS",
+    "NIFTY_MIDCAP_100.NS",
+}
+
+
+def is_index_ticker(ticker: Optional[str]) -> bool:
+    """Return True if ticker is a market/sector index or synthetic benchmark (no corporate EPS/financials)."""
+    if not ticker:
+        return False
+    t = str(ticker).strip().upper()
+    if t.startswith("^") or t.startswith("SYNTH:"):
+        return True
+    if t in NON_CORPORATE_INDEX_TICKERS:
+        return True
+    if t in BENCHMARK_BY_ID:
+        return True
+    return False
 
 BENCHMARK_BY_ID: Dict[str, Dict[str, Any]] = {item["id"]: item for item in BENCHMARK_CATALOG}
 

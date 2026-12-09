@@ -214,13 +214,19 @@ def index(request):
         if msg2 and "Unable to fetch price data" in str(msg2):
             message = f"⚠️ Could not retrieve price history for ticker '{si}'. Please check symbol spelling or select from search suggestions."
 
-        # Primary security individual cards & widgets
-        plot_div_financial_trends = ia_stockcharts.ia_go_annual_financial_trends_chart(si, sname=si_name)
-        tbl_div_financials = ia_stockcharts.ia_get_company_financials_widget(si, sname=si_name)
-        tbl_div_expectations = ia_stockcharts.ia_get_security_expectations_widget(si, sname=si_name)
+        # Primary security individual cards & widgets (skip corporate financials/expectations for indices)
+        from app.benchmarks import is_index_ticker
+        if not is_index_ticker(si):
+            plot_div_financial_trends = ia_stockcharts.ia_go_annual_financial_trends_chart(si, sname=si_name)
+            tbl_div_financials = ia_stockcharts.ia_get_company_financials_widget(si, sname=si_name)
+            tbl_div_expectations = ia_stockcharts.ia_get_security_expectations_widget(si, sname=si_name)
+        else:
+            plot_div_financial_trends = None
+            tbl_div_financials = None
+            tbl_div_expectations = None
 
-        # Secondary security individual cards & widgets (if requested)
-        if has_secondary:
+        # Secondary security individual cards & widgets (if requested and not an index)
+        if has_secondary and not is_index_ticker(si2):
             plot_div_financial_trends2 = ia_stockcharts.ia_go_annual_financial_trends_chart(si2, sname=si2_name)
             tbl_div_financials2 = ia_stockcharts.ia_get_company_financials_widget(si2, sname=si2_name)
             tbl_div_expectations2 = ia_stockcharts.ia_get_security_expectations_widget(si2, sname=si2_name)
